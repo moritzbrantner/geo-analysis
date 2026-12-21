@@ -32,14 +32,23 @@ run_benchmark() {
   local log="$3"
   shift 3
   {
-    # Baseline and candidate worktrees share the target directory. Cargo can
-    # otherwise reuse an executable compiled from the other revision when
-    # checkout mtimes make the stale artifact appear fresh.
-    # Clean only the benchmarked package so dependency builds and Iai
-    # measurements remain reusable.
-    CARGO_TARGET_DIR="$target_dir" cargo clean -p "$package" --release --locked
-    CARGO_TARGET_DIR="$target_dir" \
-      cargo bench -p "$package" --bench "$bench" --locked -- "$@"
+    # Cargo can reuse a newer artifact from the other worktree, including a
+    # local library built for a different benchmark. Clean the workspace
+    # dependency tree but keep third-party builds and Callgrind measurements.
+    export CARGO_TARGET_DIR="$target_dir"
+    local packages name
+    local -a clean_args=()
+    packages=$(cargo tree -p "$package" --locked --depth workspace --prefix none --format '{p}' |
+      awk '$2 ~ /^v[0-9]/ && !seen[$1]++ {print $1}')
+    while read -r name; do
+      [[ -n "$name" ]] && clean_args+=(-p "$name")
+    done <<< "$packages"
+    if (( ${#clean_args[@]} == 0 )); then
+      echo "No workspace packages found for $package" >&2
+      return 1
+    fi
+    cargo clean "${clean_args[@]}" --release --locked
+    cargo bench -p "$package" --bench "$bench" --locked -- "$@"
   } 2>&1 | tee "$artifact_dir/$log"
 }
 

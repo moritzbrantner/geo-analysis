@@ -1,7 +1,7 @@
 """Exercise the real runner with Git worktrees and a stale-artifact Cargo double.
 
 No Rust/Valgrind installation or timing thresholds are needed. The double models
-Cargo accepting a shared executable as fresh; omitting the package clean makes
+Cargo accepting shared local builds as fresh. Omitting a workspace clean makes
 it run baseline code as the candidate and the regression test fails.
 """
 
@@ -29,17 +29,32 @@ if args == ["-V"]:
 target = Path(os.environ["CARGO_TARGET_DIR"])
 target.mkdir(parents=True, exist_ok=True)
 compiled = target / "compiled-kernel"
+dependency = target / "compiled-workspace-dependency"
+if args[0] == "tree":
+    assert args[1:3] == ["-p", "moenarch-maps-kernels-core"]
+    assert "--locked" in args and args[args.index("--depth") + 1] == "workspace"
+    print("moenarch-maps-kernels-core v0.1.0 (/repo/kernel)")
+    print("shared-core v0.1.0 (/repo/core)")
+    print("shared-core v0.1.0 (/repo/core) (*)")
+    raise SystemExit(0)
 phase = Path("crates/moenarch-maps-kernels-core/benches/performance_smoke.rs").read_text().strip()
 with (target / "calls").open("a") as calls:
     calls.write(f"{args[0]} {phase}\n")
 if args[0] == "clean":
-    assert args == ["clean", "-p", "moenarch-maps-kernels-core", "--release", "--locked"]
+    packages = [args[i + 1] for i, arg in enumerate(args) if arg == "-p"]
+    assert "--release" in args and "--locked" in args
+    assert "moenarch-maps-kernels-core" in packages
+    if "shared-core" in packages:
+        assert packages.count("shared-core") == 1
+        dependency.unlink(missing_ok=True)
     compiled.unlink(missing_ok=True)
     raise SystemExit(0)
 assert args[:7] == ["bench", "-p", "moenarch-maps-kernels-core", "--bench", "performance_smoke", "--locked", "--"]
 assert len(args) == 8
+if not dependency.exists():
+    dependency.write_text(phase)
 if not compiled.exists():
-    compiled.write_text(phase)
+    compiled.write_text(dependency.read_text())
 executed = compiled.read_text()
 print(f"executed={executed}; requested={phase}", flush=True)
 if executed != phase:
@@ -129,6 +144,14 @@ class BenchmarkRunnerTests(unittest.TestCase):
         self.assertEqual((self.target / "compiled-kernel").read_text(), "candidate")
         log = self.root / ".artifacts/performance-smoke/candidate.log"
         self.assertIn("executed=candidate; requested=candidate", log.read_text())
+        self.assert_worktree_cleaned()
+
+    def test_seed_rebuilds_a_stale_local_dependency(self):
+        dependency = self.target / "compiled-workspace-dependency"
+        dependency.write_text("stale library")
+        result = self.run_smoke()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(dependency.read_text(), "candidate")
         self.assert_worktree_cleaned()
 
     def test_seed_run_also_rejects_a_warm_stale_binary(self):
