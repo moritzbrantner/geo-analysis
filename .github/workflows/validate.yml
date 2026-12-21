@@ -81,7 +81,7 @@ jobs:
         uses: moritzbrantner/reusable-workflows/.github/actions/install-verified-wasm-cli@6c721b929f829f21e0d2a4e6f0f2104a5be66a1f
         with:
           tool: wasm-pack
-          version: "0.15.0"
+          version: "0.15.2"
       - name: Set up Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
