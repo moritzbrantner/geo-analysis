@@ -8,6 +8,10 @@ artifact_dir="$root/.artifacts/performance-smoke"
 target_dir="$root/target/performance-smoke"
 mkdir -p "$artifact_dir" "$target_dir"
 
+# Keep location information for Callgrind's function-based collection on both
+# revisions. This retains the optimized bench profile and the same workload.
+export CARGO_PROFILE_BENCH_DEBUG=line-tables-only
+
 # The Iai-Callgrind runner must exactly match the library version a revision
 # locks, so baseline and candidate may need different runners.
 iai_runner_version() {
@@ -29,6 +33,7 @@ use_locked_iai_runner() {
   printf 'repository=%s\n' "$(git remote get-url origin 2>/dev/null || printf unknown)"
   printf 'candidate=%s\n' "$(git rev-parse HEAD)"
   printf 'baseline=%s\n' "${PERF_BASE_SHA:-none}"
+  printf 'bench_debug=%s\n' "$CARGO_PROFILE_BENCH_DEBUG"
   printf 'rustflags=%s\n' "${RUSTFLAGS:-}"
   printf 'cargo_target_dir=%s\n' "$target_dir"
   if [[ -f Cargo.lock ]]; then
@@ -43,6 +48,26 @@ use_locked_iai_runner() {
   uname -srm
 } > "$artifact_dir/fingerprint.txt"
 
+# Iai accepts a saved baseline with zero collected instructions. Comparing
+# against it reports +inf, while an empty candidate looks like a speedup.
+check_instruction_counts() {
+  local log="$1"
+  awk '
+    { gsub(/\033\[[0-9;]*m/, "") }
+    /^[[:space:]]*Instructions:/ {
+      seen++
+      if ($0 !~ /^[[:space:]]*Instructions:[[:space:]]*[1-9][0-9]*[[:space:]]*\|/) {
+        print FILENAME ":" FNR ": invalid instruction count: " $0 > "/dev/stderr"
+        invalid = 1
+      }
+    }
+    END {
+      if (!seen) print FILENAME ": missing instruction counts" > "/dev/stderr"
+      exit (!seen || invalid)
+    }
+  ' "$log"
+}
+
 run_benchmark() {
   local package="$1"
   local bench="$2"
@@ -50,15 +75,25 @@ run_benchmark() {
   shift 3
   use_locked_iai_runner
   {
-    # Baseline and candidate worktrees share the target directory. Cargo can
-    # otherwise reuse an executable compiled from the other revision when
-    # checkout mtimes make the stale artifact appear fresh.
-    # Clean only the benchmarked package so dependency builds and Iai
-    # measurements remain reusable.
-    CARGO_TARGET_DIR="$target_dir" cargo clean -p "$package" --release --locked
-    CARGO_TARGET_DIR="$target_dir" \
-      cargo bench -p "$package" --bench "$bench" --locked -- "$@"
+    # Cargo can reuse a newer artifact from the other worktree, including a
+    # local library built for a different benchmark. Clean the workspace
+    # dependency tree but keep third-party builds and Callgrind measurements.
+    export CARGO_TARGET_DIR="$target_dir"
+    local packages name
+    local -a clean_args=()
+    packages=$(cargo tree -p "$package" --locked --depth workspace --prefix none --format '{p}' |
+      awk '$2 ~ /^v[0-9]/ && !seen[$1]++ {print $1}')
+    while read -r name; do
+      [[ -n "$name" ]] && clean_args+=(-p "$name")
+    done <<< "$packages"
+    if (( ${#clean_args[@]} == 0 )); then
+      echo "No workspace packages found for $package" >&2
+      return 1
+    fi
+    cargo clean "${clean_args[@]}" --release --locked
+    cargo bench -p "$package" --bench "$bench" --locked -- "$@"
   } 2>&1 | tee "$artifact_dir/$log"
+  check_instruction_counts "$artifact_dir/$log"
 }
 
 base_sha="${PERF_BASE_SHA:-}"

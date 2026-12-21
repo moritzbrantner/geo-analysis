@@ -17,6 +17,14 @@ geo-clustering = { package = "moenarch-geo-clustering", version = "0.1.0" }
 use geo_clustering::{ClusterIndex, ClusterPoint};
 ```
 
+## Viewport membership
+
+Use `ClusterIndex::visible_cells(bounds, zoom)` to compute custom metrics without
+a second spatial query. Match `VisibleCell::Point` for singletons and
+`VisibleCell::Cluster { cluster, leaves }` for groups. The leaves borrow the
+index in input order and include only points within the inclusive viewport.
+Use `get_leaves` for paging through a whole cell independently of the viewport.
+
 ## Package surface
 
 Primary workflow: `geoCluster.viewport`.

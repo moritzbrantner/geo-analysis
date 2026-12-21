@@ -34,6 +34,36 @@ test("GeoPointIndex aggregates viewport features", async () => {
   expect(aggregation.summary.metrics.value).toBe(5);
 });
 
+test("viewport metrics match the visible leaves through both entrypoints", async () => {
+  const { GeoPointIndex, runOperation } = await import("../index.js");
+  const points = [100, 1, 2].map((v, i) => ({
+    longitude: 169 + i, latitude: 1, metrics: { v },
+  }));
+  const query = { bounds: [170, 0, -170, 2] as [number, number, number, number], zoom: 1 };
+  const index = new GeoPointIndex(points);
+  const viewport = index.getViewportAggregation(query);
+  expect(viewport.summary.visiblePointCount).toBe(2);
+  expect(viewport.summary.metrics.v).toBe(3);
+  const response = await runOperation({
+    operation: "geoViz.aggregateViewport",
+    input: { points, query },
+  });
+  expect(response.value).toEqual(viewport);
+});
+
+test("GeoJsonIndex preserves both occurrences across the antimeridian", async () => {
+  const { GeoJsonIndex } = await import("../index.js");
+  const feature = {
+    type: "Feature",
+    geometry: { type: "Point", coordinates: [179, 0] },
+    properties: {},
+  };
+  const index = new GeoJsonIndex({ type: "FeatureCollection", features: [feature, feature] });
+  const result = index.getViewportFeatures({ bounds: [170, -1, -170, 1], zoom: 2 });
+  expect(result.featureCount).toBe(2);
+  expect(result.featureCollection.features).toHaveLength(2);
+});
+
 test("runOperation resamples geometry", async () => {
   const { runOperation } = await import("../index.js");
   const response = await runOperation({
