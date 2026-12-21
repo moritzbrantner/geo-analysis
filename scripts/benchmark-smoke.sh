@@ -8,6 +8,23 @@ artifact_dir="$root/.artifacts/performance-smoke"
 target_dir="$root/target/performance-smoke"
 mkdir -p "$artifact_dir" "$target_dir"
 
+# The Iai-Callgrind runner must exactly match the library version a revision
+# locks, so baseline and candidate may need different runners.
+iai_runner_version() {
+  awk '/^name = "iai-callgrind-runner"$/ { getline; gsub(/version = |"/, ""); print; found = 1; exit }
+       END { exit !found }' Cargo.lock 2>/dev/null
+}
+
+use_locked_iai_runner() {
+  local version install_root
+  version="$(iai_runner_version)" || return 0
+  install_root="${IAI_RUNNER_CACHE:-$HOME/.cache/iai-callgrind-runner}/$version"
+  if [[ ! -x "$install_root/bin/iai-callgrind-runner" ]]; then
+    cargo install iai-callgrind-runner --version "$version" --locked --root "$install_root" >&2
+  fi
+  export IAI_CALLGRIND_RUNNER="$install_root/bin/iai-callgrind-runner"
+}
+
 {
   printf 'repository=%s\n' "$(git remote get-url origin 2>/dev/null || printf unknown)"
   printf 'candidate=%s\n' "$(git rev-parse HEAD)"
@@ -22,7 +39,7 @@ mkdir -p "$artifact_dir" "$target_dir"
   rustc -vV
   cargo -V
   valgrind --version
-  printf 'iai-callgrind-runner=%s\n' '0.16.1'
+  printf 'iai-callgrind-runner=%s\n' "$(iai_runner_version || printf none)"
   uname -srm
 } > "$artifact_dir/fingerprint.txt"
 
@@ -31,6 +48,7 @@ run_benchmark() {
   local bench="$2"
   local log="$3"
   shift 3
+  use_locked_iai_runner
   {
     # Cargo can reuse a newer artifact from the other worktree, including a
     # local library built for a different benchmark. Clean the workspace

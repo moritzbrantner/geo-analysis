@@ -43,21 +43,14 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes valgrind
-      # The benchmark runner is a pinned executable, not a repository build.
-      # Share it across unchanged runs; a cold cache still installs normally.
-      - name: Cache Iai-Callgrind runner
+      # benchmark-smoke.sh installs the Iai-Callgrind runner each revision's
+      # Cargo.lock requires; share those executables across runs.
+      - name: Cache Iai-Callgrind runners
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
-          path: ~/.cargo/bin/iai-callgrind-runner
-          key: ${{ runner.os }}-${{ runner.arch }}-rust-1.95.0-iai-callgrind-runner-0.16.1
-      - name: Install Iai-Callgrind runner if missing
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ ! -x "$HOME/.cargo/bin/iai-callgrind-runner" ]]; then
-            cargo install iai-callgrind-runner --version 0.16.1 --locked
-          fi
-          test -x "$HOME/.cargo/bin/iai-callgrind-runner"
+          path: ~/.cache/iai-callgrind-runner
+          key: ${{ runner.os }}-${{ runner.arch }}-iai-callgrind-runner-${{ hashFiles('Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-iai-callgrind-runner-
       - name: Run deterministic performance smoke
         env:
           PERF_BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || '' }}
@@ -85,7 +78,7 @@ jobs:
           targets: wasm32-unknown-unknown
           components: rustfmt,clippy
       - name: Install verified wasm-pack
-        uses: moritzbrantner/reusable-workflows/.github/actions/install-verified-wasm-cli@5e4c334179c59bbc4a4768bf033ff1d27cd89c0c
+        uses: moritzbrantner/reusable-workflows/.github/actions/install-verified-wasm-cli@6c721b929f829f21e0d2a4e6f0f2104a5be66a1f
         with:
           tool: wasm-pack
           version: "0.15.0"
