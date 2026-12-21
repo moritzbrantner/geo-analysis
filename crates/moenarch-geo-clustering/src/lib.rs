@@ -47,6 +47,20 @@ pub enum ClusterItem<Properties = ()> {
     Cluster(Cluster),
 }
 
+/// One visible grid cell. Members borrow the index and retain source order.
+#[derive(Debug)]
+pub enum VisibleCell<'a, Properties = ()> {
+    /// A singleton or an unclustered point.
+    Point(&'a ClusterPoint<Properties>),
+    /// A cluster and precisely the visible points used to form it.
+    Cluster {
+        /// Centroid and count for this viewport.
+        cluster: Cluster,
+        /// Visible members, in input order.
+        leaves: Vec<&'a ClusterPoint<Properties>>,
+    },
+}
+
 /// Bounding box in `[west, south, east, north]` order.
 pub type ClusterBounds = [f64; 4];
 
@@ -134,6 +148,24 @@ impl<Properties: Clone> ClusterIndex<Properties> {
         bounds: ClusterBounds,
         zoom: u8,
     ) -> Result<Vec<ClusterItem<Properties>>> {
+        Ok(self
+            .visible_cells(bounds, zoom)?
+            .into_iter()
+            .map(|cell| match cell {
+                VisibleCell::Point(point) => ClusterItem::Point(point.clone()),
+                VisibleCell::Cluster { cluster, .. } => ClusterItem::Cluster(cluster),
+            })
+            .collect())
+    }
+
+    /// Groups visible points once, in the same order as [Self::get_clusters].
+    /// Use the returned leaves for viewport metrics. [Self::get_leaves] instead
+    /// pages through the entire grid cell, independent of any viewport.
+    pub fn visible_cells(
+        &self,
+        bounds: ClusterBounds,
+        zoom: u8,
+    ) -> Result<Vec<VisibleCell<'_, Properties>>> {
         validate_bounds(bounds)?;
         let mut visible_indexes = Vec::new();
         let mut collect_envelope = |west: f64, east: f64| {
@@ -150,34 +182,29 @@ impl<Properties: Clone> ClusterIndex<Properties> {
             collect_envelope(-180.0, bounds[2]);
         }
         visible_indexes.sort_unstable();
-        let visible = visible_indexes
-            .into_iter()
-            .map(|point_index| self.points[point_index].clone())
-            .collect::<Vec<_>>();
-
+        let visible = visible_indexes.into_iter().map(|i| &self.points[i]);
         if zoom < self.options.min_zoom || zoom >= self.options.max_zoom {
-            return Ok(visible.into_iter().map(ClusterItem::Point).collect());
+            return Ok(visible.map(VisibleCell::Point).collect());
         }
 
-        let mut grouped: BTreeMap<(i64, i64), Vec<ClusterPoint<Properties>>> = BTreeMap::new();
+        let mut grouped = BTreeMap::<_, Vec<_>>::new();
         let cell_size = cell_size_degrees(zoom, self.options);
         for point in visible {
-            let key = (
-                ((point.longitude + 180.0) / cell_size).floor() as i64,
-                ((point.latitude + 90.0) / cell_size).floor() as i64,
-            );
-            grouped.entry(key).or_default().push(point);
+            grouped
+                .entry(cell_for_point(point, cell_size))
+                .or_default()
+                .push(point);
         }
-
         Ok(grouped
             .into_iter()
-            .flat_map(|((x, y), points)| {
-                if points.len() == 1 {
-                    vec![ClusterItem::Point(points.into_iter().next().unwrap())]
+            .map(|((x, y), leaves)| {
+                if let [point] = leaves.as_slice() {
+                    VisibleCell::Point(*point)
                 } else {
-                    vec![ClusterItem::Cluster(cluster_for_points(
-                        zoom, x, y, &points,
-                    ))]
+                    VisibleCell::Cluster {
+                        cluster: cluster_for_points(zoom, x, y, &leaves),
+                        leaves,
+                    }
                 }
             })
             .collect())
@@ -198,9 +225,10 @@ impl<Properties: Clone> ClusterIndex<Properties> {
         let Some((x, y)) = parse_cluster_id(cluster_id) else {
             return Vec::new();
         };
+        let cell_size = cell_size_degrees(x.zoom, self.options);
         self.points
             .iter()
-            .filter(|point| cluster_id_for_point(point, x.zoom, self.options) == (x.cell, y.cell))
+            .filter(|point| cell_for_point(point, cell_size) == (x.cell, y.cell))
             .skip(offset)
             .take(limit)
             .cloned()
@@ -297,7 +325,7 @@ fn cluster_for_points<Properties>(
     zoom: u8,
     x: i64,
     y: i64,
-    points: &[ClusterPoint<Properties>],
+    points: &[&ClusterPoint<Properties>],
 ) -> Cluster {
     let point_count = points.len();
     let (sin_sum, cos_sum, lat_sum) =
@@ -324,12 +352,7 @@ fn cluster_for_points<Properties>(
     }
 }
 
-fn cluster_id_for_point<Properties>(
-    point: &ClusterPoint<Properties>,
-    zoom: u8,
-    options: ClusterOptions,
-) -> (i64, i64) {
-    let cell_size = cell_size_degrees(zoom, options);
+fn cell_for_point<Properties>(point: &ClusterPoint<Properties>, cell_size: f64) -> (i64, i64) {
     (
         ((point.longitude + 180.0) / cell_size).floor() as i64,
         ((point.latitude + 90.0) / cell_size).floor() as i64,
@@ -358,6 +381,35 @@ mod tests {
     }
 
     #[test]
+    fn visible_cells_borrow_only_selected_leaves_in_source_order() {
+        let index = ClusterIndex::new(
+            [
+                point("last-id", 178., 1.),
+                point("hidden", 150., 1.),
+                point("first-id", -179., 1.),
+            ],
+            Default::default(),
+        )
+        .unwrap();
+        let bounds = [170., 0., -170., 2.];
+        let cells = index.visible_cells(bounds, 0).unwrap();
+        let [VisibleCell::Cluster { cluster, leaves }] = cells.as_slice() else {
+            panic!("expected one cluster across the antimeridian");
+        };
+        assert_eq!(cluster.point_count, 2);
+        assert_eq!(
+            leaves.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(),
+            ["last-id", "first-id"]
+        );
+        assert_eq!(
+            index.get_clusters(bounds, 0).unwrap(),
+            [ClusterItem::Cluster(cluster.clone())]
+        );
+        assert!(index.visible_cells([0., 0., 1., 1.], 0).unwrap().is_empty());
+        assert!(index.visible_cells([0., 2., 1., 1.], 0).is_err());
+    }
+
+    #[test]
     fn validates_points_and_bounds() {
         assert!(validate_point(point("bad-lon", 181.0, 0.0)).is_err());
         assert!(validate_point(point("bad-lat", 0.0, 91.0)).is_err());
@@ -380,7 +432,8 @@ mod tests {
 
     #[test]
     fn parses_generated_cluster_ids_and_rejects_malformed_ids() {
-        let cluster = cluster_for_points(3, 42, 17, &[point("a", 0.0, 0.0), point("b", 1.0, 1.0)]);
+        let cluster =
+            cluster_for_points(3, 42, 17, &[&point("a", 0.0, 0.0), &point("b", 1.0, 1.0)]);
         let (x, y) = parse_cluster_id(&cluster.id).expect("generated cluster id");
 
         assert_eq!(x.zoom, 3);

@@ -1,5 +1,3 @@
-use std::collections::BTreeSet;
-
 use geo_core::{
     simplify_geometry, BBox, GeoFeature, GeoFeatureCollection, Geometry as GeoDataGeometry, Result,
 };
@@ -152,22 +150,14 @@ fn filter_collection_for_bounds(
 
     let west = BBox::new([bounds[0], bounds[1], 180.0, bounds[3]])?;
     let east = BBox::new([-180.0, bounds[1], bounds[2], bounds[3]])?;
-    let mut seen = BTreeSet::new();
+    // Each input occurrence is visited once, even when it hits both boxes.
     let features = collection
         .features
         .iter()
         .filter(|feature| {
-            let intersects = feature.geometry.as_ref().is_some_and(|geometry| {
+            feature.geometry.as_ref().is_some_and(|geometry| {
                 west.intersects_geometry(geometry) || east.intersects_geometry(geometry)
-            });
-            if !intersects {
-                return false;
-            }
-            let key = feature
-                .id
-                .clone()
-                .unwrap_or_else(|| serde_json::to_string(&feature.geometry).unwrap_or_default());
-            seen.insert(key)
+            })
         })
         .cloned()
         .collect();
@@ -249,6 +239,37 @@ mod tests {
             bounds_for_collection(&GeoFeatureCollection::new(Vec::new())),
             None
         );
+    }
+
+    #[test]
+    fn viewport_preserves_duplicate_occurrences_in_source_order() {
+        let mut features = Vec::new();
+        for (ordinal, x) in [179., -179., 179., 179.].into_iter().enumerate() {
+            let mut feature = json!({"type":"Feature","properties":{"ordinal":ordinal},
+                "geometry":{"type":"Point","coordinates":[x,0.]}});
+            if ordinal < 2 {
+                feature["id"] = json!("shared");
+            }
+            features.push(feature);
+        }
+        features.push(json!({"type":"Feature","properties":{"ordinal":4},
+            "geometry":{"type":"MultiPoint","coordinates":[[179.,0.],[-179.,0.]]}}));
+        let index =
+            GeoJsonIndex::new(json!({"type":"FeatureCollection","features":features})).unwrap();
+        for bounds in [[-180., -1., 180., 1.], [179., -1., -179., 1.]] {
+            let result = index
+                .get_viewport_features(GeoVizViewportQuery { bounds, zoom: 2. }, Default::default())
+                .unwrap();
+            assert_eq!(result.feature_count, 5);
+            for (i, feature) in result.feature_collection["features"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .enumerate()
+            {
+                assert_eq!(feature["properties"]["ordinal"], i);
+            }
+        }
     }
 
     #[test]

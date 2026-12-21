@@ -1,6 +1,6 @@
 use std::collections::{BTreeSet, HashMap};
 
-use geo_clustering::{ClusterIndex, ClusterItem, ClusterOptions, ClusterPoint};
+use geo_clustering::{ClusterIndex, ClusterOptions, ClusterPoint, VisibleCell};
 use geo_core::{Coordinate, Result};
 use rstar::{PointDistance, RTree, RTreeObject, AABB};
 use serde::{Deserialize, Serialize};
@@ -53,9 +53,9 @@ pub struct GeoVizIndexedPoint {
 #[serde(rename_all = "camelCase")]
 /// Point aggregation configuration.
 pub struct GeoVizAggregationOptions {
-    /// Cluster radius in pixels.
+    /// Compatibility field. Fixed-grid clustering ignores the radius.
     pub radius: Option<f64>,
-    /// Tile extent hint retained for renderer compatibility.
+    /// Compatibility field. Fixed-grid clustering ignores the extent.
     pub extent: Option<f64>,
     /// Minimum clustering zoom.
     pub min_zoom: Option<u8>,
@@ -216,7 +216,7 @@ pub struct GeoPointIndex {
     point_lookup: HashMap<String, usize>,
     metric_keys: Vec<String>,
     spatial_index: RTree<SpatialPoint>,
-    clusters: ClusterIndex,
+    clusters: ClusterIndex<usize>,
 }
 
 impl GeoPointIndex {
@@ -251,7 +251,7 @@ impl GeoPointIndex {
                 id: point.id.clone(),
                 longitude: point.longitude,
                 latitude: point.latitude,
-                properties: (),
+                properties: point.source_index,
             }),
             ClusterOptions {
                 min_zoom: options.min_zoom.unwrap_or(0),
@@ -292,15 +292,11 @@ impl GeoPointIndex {
     ) -> Result<GeoVizAggregation> {
         validate_viewport_query(query)?;
         let zoom = query.zoom.round().clamp(0.0, u8::MAX as f64) as u8;
-        let raw_features = self.clusters.get_clusters(query.bounds, zoom)?;
-        let mut seen = BTreeSet::new();
+        let raw_features = self.clusters.visible_cells(query.bounds, zoom)?;
         let features = raw_features
             .into_iter()
-            .filter_map(|feature| self.to_aggregation_feature(feature).transpose())
-            .collect::<Result<Vec<_>>>()?
-            .into_iter()
-            .filter(|feature| seen.insert(feature_key(feature)))
-            .collect::<Vec<_>>();
+            .map(|feature| self.to_aggregation_feature(feature))
+            .collect::<Result<Vec<_>>>()?;
 
         Ok(GeoVizAggregation {
             summary: summarize_features(query, &features, &self.metric_keys)?,
@@ -411,7 +407,7 @@ impl GeoPointIndex {
         self.clusters.get_cluster_expansion_zoom(cluster_id)
     }
 
-    /// Returns source leaves for a cluster.
+    /// Pages the entire grid cell, including members outside the last viewport.
     pub fn get_cluster_leaves(
         &self,
         cluster_id: &str,
@@ -421,47 +417,42 @@ impl GeoPointIndex {
         self.clusters
             .get_leaves(cluster_id, limit, offset)
             .into_iter()
-            .map(|point| point.id)
-            .filter_map(|point_id| self.indexed_point(&point_id).cloned())
+            .map(|point| self.points[point.properties].clone())
             .collect()
     }
 
     fn to_aggregation_feature(
         &self,
-        item: ClusterItem,
-    ) -> Result<Option<GeoVizAggregationFeature>> {
+        item: VisibleCell<'_, usize>,
+    ) -> Result<GeoVizAggregationFeature> {
         match item {
-            ClusterItem::Cluster(cluster) => {
+            VisibleCell::Cluster { cluster, leaves } => {
                 let cluster_id = cluster.id;
                 let point_count = cluster.point_count;
                 let point_count_abbreviated = abbreviate_count(point_count);
-                let leaves = self.clusters.get_leaves(&cluster_id, point_count, 0);
                 let metrics = sum_metrics(
                     leaves
                         .iter()
-                        .filter_map(|leaf| self.indexed_point(&leaf.id))
-                        .map(|point| &point.metrics),
+                        .map(|leaf| &self.points[leaf.properties].metrics),
                     &self.metric_keys,
                 )?;
 
-                Ok(Some(GeoVizAggregationFeature::Cluster {
+                Ok(GeoVizAggregationFeature::Cluster {
                     expansion_zoom: self.get_cluster_expansion_zoom(&cluster_id),
                     cluster_id,
                     coordinates: [cluster.longitude, cluster.latitude],
                     metrics,
                     point_count,
                     point_count_abbreviated,
-                }))
+                })
             }
-            ClusterItem::Point(cluster_point) => {
-                let Some(point) = self.indexed_point(&cluster_point.id).cloned() else {
-                    return Ok(None);
-                };
-                Ok(Some(GeoVizAggregationFeature::Point {
+            VisibleCell::Point(cluster_point) => {
+                let point = self.points[cluster_point.properties].clone();
+                Ok(GeoVizAggregationFeature::Point {
                     coordinates: [point.longitude, point.latitude],
                     metrics: point.metrics.clone(),
                     point,
-                }))
+                })
             }
         }
     }
@@ -575,13 +566,6 @@ fn summarize_features(
     })
 }
 
-fn feature_key(feature: &GeoVizAggregationFeature) -> String {
-    match feature {
-        GeoVizAggregationFeature::Point { point, .. } => format!("point:{}", point.id),
-        GeoVizAggregationFeature::Cluster { cluster_id, .. } => format!("cluster:{cluster_id}"),
-    }
-}
-
 fn abbreviate_count(count: usize) -> String {
     if count >= 10_000 {
         format!("{}k", count / 1_000)
@@ -595,6 +579,7 @@ fn abbreviate_count(count: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use geo_clustering::ClusterItem;
     use serde_json::json;
     use std::collections::BTreeMap;
 
@@ -638,24 +623,42 @@ mod tests {
     }
 
     #[test]
-    fn feature_key_is_stable_for_points_and_clusters() {
-        let point_feature = GeoVizAggregationFeature::Point {
-            coordinates: [13.0, 52.0],
-            metrics: BTreeMap::new(),
-            point: normalize_point(point("a", 13.0, 52.0, 1.0), 0).unwrap(),
+    fn viewport_keeps_singletons_and_clusters_with_the_same_id_distinct() {
+        let points = [
+            point("hidden", 160., 1., 100.),
+            point("a", 171., 1., 1.),
+            point("z1:1:0", -175., 1., 4.),
+            point("b", 179., 1., 2.),
+        ];
+        let query = GeoVizViewportQuery {
+            bounds: [170., 0., -170., 2.],
+            zoom: 1.,
         };
-        let cluster_feature = GeoVizAggregationFeature::Cluster {
-            cluster_id: "z1:2:3".to_string(),
-            coordinates: [13.0, 52.0],
-            expansion_zoom: 2,
-            metrics: BTreeMap::new(),
-            point_count: 2,
-            point_count_abbreviated: "2".to_string(),
+        let aggregate = |options| {
+            GeoPointIndex::new(points.clone(), options)
+                .unwrap()
+                .get_viewport_aggregation(query)
+                .unwrap()
         };
-
-        assert_eq!(feature_key(&point_feature), "point:a");
-        assert_eq!(feature_key(&point_feature), "point:a");
-        assert_eq!(feature_key(&cluster_feature), "cluster:z1:2:3");
+        let result = aggregate(Default::default());
+        assert_eq!(result.summary.visible_point_count, 3);
+        assert_eq!(result.summary.visible_cluster_count, 1);
+        assert_eq!(result.summary.visible_unclustered_count, 1);
+        assert_eq!(result.summary.metrics["value"], 7.);
+        let [GeoVizAggregationFeature::Point { point, .. }, GeoVizAggregationFeature::Cluster { cluster_id, .. }] =
+            result.features.as_slice()
+        else {
+            panic!("expected singleton then cluster in cell order");
+        };
+        assert_eq!(&point.id, cluster_id);
+        assert_eq!(
+            result,
+            aggregate(GeoVizAggregationOptions {
+                radius: Some(0.),
+                extent: Some(1.),
+                ..Default::default()
+            })
+        );
     }
 
     #[test]
@@ -678,6 +681,44 @@ mod tests {
         )
         .expect_err("invalid longitude");
         assert!(error.to_string().contains("longitude"));
+    }
+
+    #[test]
+    fn viewport_metrics_include_only_visible_leaves_on_inclusive_edges() {
+        for (bounds, west, east, hidden) in [
+            ([10., 50., 12., 52.], 10., 12., 9.),
+            ([170., 50., -170., 52.], 170., 179., 169.),
+        ] {
+            let index = GeoPointIndex::new(
+                [
+                    point("hidden", hidden, 51., 100.),
+                    point("sw", west, 50., 1.),
+                    point("ne", east, 52., 2.),
+                    point("north", west, 52.01, 200.),
+                ],
+                Default::default(),
+            )
+            .unwrap();
+            let result = index
+                .get_viewport_aggregation(GeoVizViewportQuery { bounds, zoom: 1. })
+                .unwrap();
+            let [GeoVizAggregationFeature::Cluster {
+                metrics,
+                point_count,
+                cluster_id,
+                ..
+            }] = result.features.as_slice()
+            else {
+                panic!("expected one visible cluster");
+            };
+            assert_eq!(*point_count, 2);
+            assert_eq!(metrics["value"], 3.);
+            assert_eq!(result.summary.metrics, *metrics);
+            assert_eq!(result.summary.visible_point_count, 2);
+            assert_eq!(result.summary.visible_cluster_count, 1);
+            // The public paging query still addresses the entire cell.
+            assert_eq!(index.get_cluster_leaves(cluster_id, 10, 0).len(), 4);
+        }
     }
 
     #[test]

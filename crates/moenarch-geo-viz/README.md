@@ -20,6 +20,22 @@ geo-viz = { package = "moenarch-geo-viz", version = "0.1.0" }
 use geo_viz::{GeoPointIndex, GeoVizPoint};
 ```
 
+## Viewport semantics
+
+Counts, centroids, feature metrics and summary metrics use only visible points.
+The grid respects `minZoom` and `maxZoom`. It accepts `radius` and `extent` for
+compatibility and ignores both. A cluster ID identifies a whole grid cell, so
+paging its leaves can also return points outside the current viewport.
+
+GeoJSON filtering preserves input order and duplicate occurrences, including
+when bounds cross the antimeridian. A single feature intersecting both halves
+is returned once.
+
+For a local comparison, run `cargo run --release --locked -p moenarch-geo-viz --example viewport_profile`.
+It reports median timings over 11 samples on a 20,000-point grid at two zoom
+levels and on 5,000 GeoJSON features. The separate leaf lookup measurement
+models the former per-cell paging cost. Timings are diagnostic.
+
 ## Package surface
 
 Primary workflow: `geoViz.aggregateViewport`.

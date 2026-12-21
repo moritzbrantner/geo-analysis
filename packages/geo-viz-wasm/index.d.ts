@@ -61,7 +61,9 @@ export interface GeoVizViewportQuery {
 }
 
 export interface GeoVizAggregationOptions {
+  /** Compatibility only. Fixed-grid clustering ignores radius. */
   radius?: number;
+  /** Compatibility only. Fixed-grid clustering ignores extent. */
   extent?: number;
   minZoom?: number;
   maxZoom?: number;
@@ -229,6 +231,7 @@ export class GeoPointIndex<TProperties = unknown> {
     query: GeoVizViewportQuery,
   ): GeoVizAggregation<TProperties>;
   getClusterExpansionZoom(clusterId: string): number;
+  /** Pages the entire grid cell regardless of viewport bounds. */
   getClusterLeaves(
     clusterId: string,
     limit?: number,
