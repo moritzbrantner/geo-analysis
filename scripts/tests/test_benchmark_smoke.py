@@ -62,6 +62,9 @@ if executed != phase:
     raise SystemExit(42)
 if os.environ.get("FAIL_PHASE") == phase:
     raise SystemExit(71 if phase == "baseline" else 72)
+print("  Instructions:    123|N/A")
+count = 0 if os.environ.get("ZERO_PHASE") == phase else 456
+print(f"\x1b[90m  \x1b[0mInstructions:    \x1b[1m{count}\x1b[0m|N/A")
 option = args[-1]
 if option.startswith("--save-baseline="):
     (target / option.split("=", 1)[1]).write_text(executed)
@@ -117,12 +120,13 @@ class BenchmarkRunnerTests(unittest.TestCase):
         path.write_text(content)
         path.chmod(0o755)
 
-    def run_smoke(self, base=None, fail_phase=""):
+    def run_smoke(self, base=None, fail_phase="", zero_phase=""):
         env = os.environ.copy()
         env.update(
             PATH=str(self.bin) + os.pathsep + env["PATH"],
             PERF_BASE_SHA=base or "",
             FAIL_PHASE=fail_phase,
+            ZERO_PHASE=zero_phase,
         )
         return subprocess.run(
             ["bash", "scripts/benchmark-smoke.sh"],
@@ -164,6 +168,19 @@ class BenchmarkRunnerTests(unittest.TestCase):
         result = self.run_smoke(self.pre_bench)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual((self.target / "seed").read_text(), "candidate")
+        self.assert_worktree_cleaned()
+
+    def test_empty_baseline_stops_before_comparison(self):
+        result = self.run_smoke(self.base, zero_phase="baseline")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("invalid instruction count", result.stderr)
+        self.assertFalse((self.root / ".artifacts/performance-smoke/candidate.log").exists())
+        self.assert_worktree_cleaned()
+
+    def test_empty_candidate_is_not_a_speedup(self):
+        result = self.run_smoke(self.base, zero_phase="candidate")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("invalid instruction count", result.stderr)
         self.assert_worktree_cleaned()
 
     def test_baseline_failure_is_not_hidden_by_tee(self):
