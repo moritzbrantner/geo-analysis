@@ -615,6 +615,18 @@ fn spatial_grid_candidates(
     let target_column = (target.x / grid.cell_size_meters).floor() as i64;
     let target_row = (target.y / grid.cell_size_meters).floor() as i64;
     let mut candidates = Vec::new();
+    let add_candidate = |candidates: &mut Vec<DistanceCandidate>, point_index: usize| {
+        let point = &points[point_index];
+        let dx = point.x - target.x;
+        let dy = point.y - target.y;
+        let distance_squared = dx * dx + dy * dy;
+        candidates.push(DistanceCandidate {
+            distance_meters: distance_squared.sqrt(),
+            distance_squared,
+            point_index,
+        });
+    };
+    let mut visited_cells = 0;
     let max_ring = max_distance_meters
         .map(|distance| (distance / grid.cell_size_meters).ceil() as i64)
         .unwrap_or_else(|| {
@@ -626,18 +638,25 @@ fn spatial_grid_candidates(
         });
 
     for ring in 0..=max_ring {
+        // Far from the points, or with cells much smaller than their spacing, walking rings of
+        // empty cells costs more than looking at every point once.
+        visited_cells += (ring * 8).max(1) as usize;
+        if max_distance_meters.is_none() && visited_cells > points.len() {
+            candidates.clear();
+            (0..points.len()).for_each(|index| add_candidate(&mut candidates, index));
+            if candidates.len() > k_nearest {
+                candidates.select_nth_unstable_by(k_nearest, |left, right| {
+                    compare_candidates(left, right, points)
+                });
+            }
+            candidates.truncate(k_nearest);
+            break;
+        }
+
         for_each_spatial_grid_ring_cell(target_column, target_row, ring, |column, row| {
             if let Some(cell) = grid.cells.get(&(column, row)) {
                 for point_index in cell {
-                    let point = &points[*point_index];
-                    let dx = point.x - target.x;
-                    let dy = point.y - target.y;
-                    let distance_squared = dx * dx + dy * dy;
-                    candidates.push(DistanceCandidate {
-                        distance_meters: distance_squared.sqrt(),
-                        distance_squared,
-                        point_index: *point_index,
-                    });
+                    add_candidate(&mut candidates, *point_index);
                 }
             }
         });
@@ -940,6 +959,32 @@ mod tests {
             index.get_value_at_coordinate([5.0, 5.0]).expect("sample"),
             None
         );
+    }
+
+    #[test]
+    fn extrapolation_uses_the_same_nearest_points_whatever_the_cell_size() {
+        let points = (0..40).map(|i| {
+            let (column, row) = (f64::from(i % 8), f64::from(i / 8));
+            point(&i.to_string(), column * 1.1, row * 0.7, f64::from(i * i))
+        });
+        let sample = |max_distance| {
+            GeoVizScalarFieldIndex::new(
+                points.clone(),
+                GeoVizScalarFieldOptions {
+                    domain_bounds: Some([-10.0, -10.0, 10.0, 10.0]),
+                    interpolation_k: Some(5),
+                    interpolation_max_distance_meters: max_distance,
+                    value_metric: Some("temperature".to_string()),
+                    ..Default::default()
+                },
+            )
+            .expect("index")
+            .get_value_at_coordinate([-7.3, 6.1])
+            .expect("sample")
+        };
+
+        assert!(sample(None).is_some());
+        assert_eq!(sample(Some(500.0)), sample(None));
     }
 
     #[test]

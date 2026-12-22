@@ -51,6 +51,9 @@ pub struct GeoVizGeoJsonViewport {
 #[derive(Debug, Clone)]
 pub struct GeoJsonIndex {
     collection: GeoFeatureCollection,
+    /// Bounds of each feature, in `collection` order; most features of a viewport query are
+    /// rejected on these without walking their geometry.
+    feature_bounds: Vec<Option<GeoVizBounds>>,
 }
 
 impl GeoJsonIndex {
@@ -69,7 +72,11 @@ impl GeoJsonIndex {
             GeoJsonDocument::FeatureCollection(collection) => collection,
         };
 
-        Ok(Self { collection })
+        let feature_bounds = collection.features.iter().map(bounds_for_feature).collect();
+        Ok(Self {
+            collection,
+            feature_bounds,
+        })
     }
 
     /// Returns bounds for all indexed features.
@@ -85,7 +92,7 @@ impl GeoJsonIndex {
     ) -> Result<GeoVizGeoJsonViewport> {
         validate_viewport_query(query)?;
         let mut collection = if options.clip_to_viewport {
-            filter_collection_for_bounds(&self.collection, query.bounds)?
+            self.features_in_bounds(query.bounds)?
         } else {
             self.collection.clone()
         };
@@ -117,55 +124,75 @@ impl GeoJsonIndex {
             zoom: query.zoom,
         })
     }
+
+    fn features_in_bounds(&self, bounds: GeoVizBounds) -> Result<GeoFeatureCollection> {
+        // Each input occurrence is visited once, even when it hits both halves of a viewport
+        // that crosses the antimeridian.
+        let halves = if bounds[0] <= bounds[2] {
+            vec![BBox::new(bounds)?]
+        } else {
+            vec![
+                BBox::new([bounds[0], bounds[1], 180.0, bounds[3]])?,
+                BBox::new([-180.0, bounds[1], bounds[2], bounds[3]])?,
+            ]
+        };
+        let features = self
+            .collection
+            .features
+            .iter()
+            .zip(&self.feature_bounds)
+            .filter(|(feature, feature_bounds)| {
+                let (Some(geometry), Some([west, south, east, north])) =
+                    (&feature.geometry, feature_bounds)
+                else {
+                    return false;
+                };
+                halves.iter().any(|half| {
+                    *west <= half.max_lon
+                        && *east >= half.min_lon
+                        && *south <= half.max_lat
+                        && *north >= half.min_lat
+                        && half.intersects_geometry(geometry)
+                })
+            })
+            .map(|(feature, _)| feature.clone())
+            .collect();
+
+        Ok(GeoFeatureCollection {
+            bbox: self.collection.bbox,
+            features,
+        })
+    }
 }
 
 fn bounds_for_collection(collection: &GeoFeatureCollection) -> Option<GeoVizBounds> {
-    let mut bounds: Option<GeoVizBounds> = None;
+    let mut bounds = None;
     for feature in &collection.features {
-        if let Some(geometry) = &feature.geometry {
-            visit_geometry_positions(geometry, &mut |position| {
-                bounds = Some(match bounds {
-                    Some([west, south, east, north]) => [
-                        west.min(position[0]),
-                        south.min(position[1]),
-                        east.max(position[0]),
-                        north.max(position[1]),
-                    ],
-                    None => [position[0], position[1], position[0], position[1]],
-                });
-            });
-        }
+        extend_bounds(&mut bounds, feature);
     }
     bounds
 }
 
-fn filter_collection_for_bounds(
-    collection: &GeoFeatureCollection,
-    bounds: GeoVizBounds,
-) -> Result<GeoFeatureCollection> {
-    if bounds[0] <= bounds[2] {
-        let bbox = BBox::new(bounds)?;
-        return Ok(collection.filter_intersecting_bbox(bbox));
+fn bounds_for_feature(feature: &GeoFeature) -> Option<GeoVizBounds> {
+    let mut bounds = None;
+    extend_bounds(&mut bounds, feature);
+    bounds
+}
+
+fn extend_bounds(bounds: &mut Option<GeoVizBounds>, feature: &GeoFeature) {
+    if let Some(geometry) = &feature.geometry {
+        visit_geometry_positions(geometry, &mut |position| {
+            *bounds = Some(match *bounds {
+                Some([west, south, east, north]) => [
+                    west.min(position[0]),
+                    south.min(position[1]),
+                    east.max(position[0]),
+                    north.max(position[1]),
+                ],
+                None => [position[0], position[1], position[0], position[1]],
+            });
+        });
     }
-
-    let west = BBox::new([bounds[0], bounds[1], 180.0, bounds[3]])?;
-    let east = BBox::new([-180.0, bounds[1], bounds[2], bounds[3]])?;
-    // Each input occurrence is visited once, even when it hits both boxes.
-    let features = collection
-        .features
-        .iter()
-        .filter(|feature| {
-            feature.geometry.as_ref().is_some_and(|geometry| {
-                west.intersects_geometry(geometry) || east.intersects_geometry(geometry)
-            })
-        })
-        .cloned()
-        .collect();
-
-    Ok(GeoFeatureCollection {
-        bbox: collection.bbox,
-        features,
-    })
 }
 
 fn visit_geometry_positions(geometry: &GeoDataGeometry, visit: &mut dyn FnMut([f64; 2])) {
