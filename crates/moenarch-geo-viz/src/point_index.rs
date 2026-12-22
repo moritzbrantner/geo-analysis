@@ -386,15 +386,21 @@ impl GeoPointIndex {
                 ));
             }
         }
-        let nearest = self
-            .spatial_index
-            .nearest_neighbor([query.longitude, query.latitude]);
-        let Some(nearest) = nearest else {
+        // Longitudes are cyclic: also look from the same place seen across the antimeridian.
+        let wrapped = query.longitude - 360.0_f64.copysign(query.longitude);
+        let nearest = [query.longitude, wrapped]
+            .into_iter()
+            .filter_map(|longitude| {
+                let from = [longitude, query.latitude];
+                let point = self.spatial_index.nearest_neighbor(from)?;
+                Some((point, point.distance_2(&from)))
+            })
+            .min_by(|(_, left), (_, right)| left.total_cmp(right));
+        let Some((nearest, distance_2)) = nearest else {
             return Ok(None);
         };
         if let Some(max_distance) = query.max_distance {
-            if nearest.distance_2(&[query.longitude, query.latitude]) > max_distance * max_distance
-            {
+            if distance_2 > max_distance * max_distance {
                 return Ok(None);
             }
         }
@@ -814,6 +820,33 @@ mod tests {
                 .map(|point| point.id),
             Some("a".to_string())
         );
+    }
+
+    #[test]
+    fn nearest_point_looks_across_the_antimeridian() {
+        let index = GeoPointIndex::new(
+            [
+                point("west", -179.5, 0.0, 1.0),
+                point("east", 178.0, 0.0, 1.0),
+            ],
+            Default::default(),
+        )
+        .unwrap();
+        let nearest = |longitude, max_distance| {
+            index
+                .nearest_point(GeoVizNearestPointQuery {
+                    longitude,
+                    latitude: 0.0,
+                    max_distance,
+                })
+                .unwrap()
+                .map(|point| point.id)
+        };
+
+        assert_eq!(nearest(179.9, Some(1.0)).as_deref(), Some("west"));
+        assert_eq!(nearest(-179.9, None).as_deref(), Some("west"));
+        assert_eq!(nearest(178.5, None).as_deref(), Some("east"));
+        assert_eq!(nearest(179.9, Some(0.5)), None);
     }
 
     #[test]
