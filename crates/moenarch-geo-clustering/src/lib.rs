@@ -238,7 +238,7 @@ impl<Properties: Clone> ClusterIndex<Properties> {
     /// Returns a conservative expansion zoom for the cluster.
     pub fn get_cluster_expansion_zoom(&self, cluster_id: &str) -> usize {
         parse_cluster_id(cluster_id)
-            .map(|(x, _)| usize::from((x.zoom + 1).min(self.options.max_zoom)))
+            .map(|(x, _)| usize::from(x.zoom.saturating_add(1).min(self.options.max_zoom)))
             .unwrap_or_else(|| usize::from(self.options.max_zoom))
     }
 }
@@ -353,8 +353,10 @@ fn cluster_for_points<Properties>(
 }
 
 fn cell_for_point<Properties>(point: &ClusterPoint<Properties>, cell_size: f64) -> (i64, i64) {
+    // Longitude 180 closes the easternmost column instead of opening one of its own.
+    let last_column = (360.0 / cell_size).round() as i64 - 1;
     (
-        ((point.longitude + 180.0) / cell_size).floor() as i64,
+        (((point.longitude + 180.0) / cell_size).floor() as i64).min(last_column),
         ((point.latitude + 90.0) / cell_size).floor() as i64,
     )
 }
@@ -516,6 +518,24 @@ mod tests {
                 ClusterItem::Point(point("second", 13.2, 52.2)),
             ]
         );
+    }
+
+    #[test]
+    fn longitude_180_clusters_with_its_eastern_neighbours() {
+        let index = ClusterIndex::new(
+            [point("near", 179.0, 1.0), point("edge", 180.0, 1.0)],
+            ClusterOptions::default(),
+        )
+        .unwrap();
+
+        for zoom in [0, 3] {
+            let items = index.get_clusters([170.0, 0.0, 180.0, 2.0], zoom).unwrap();
+            assert!(
+                matches!(items.as_slice(), [ClusterItem::Cluster(cluster)] if cluster.point_count == 2),
+                "zoom {zoom}: {items:?}"
+            );
+        }
+        assert_eq!(index.get_cluster_expansion_zoom("z255:0:0"), 16);
     }
 
     #[test]

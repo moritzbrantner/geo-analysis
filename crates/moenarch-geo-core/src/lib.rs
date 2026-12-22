@@ -290,6 +290,44 @@ impl Geometry {
         }
         Ok(())
     }
+
+    /// Returns the planar bbox of every position, or `None` for an empty geometry.
+    pub fn bbox(&self) -> Option<BBox> {
+        fn extend<'a>(bbox: &mut Option<BBox>, positions: impl IntoIterator<Item = &'a Position>) {
+            for &[lon, lat] in positions {
+                let current = bbox.get_or_insert(BBox {
+                    min_lon: lon,
+                    min_lat: lat,
+                    max_lon: lon,
+                    max_lat: lat,
+                });
+                current.min_lon = current.min_lon.min(lon);
+                current.min_lat = current.min_lat.min(lat);
+                current.max_lon = current.max_lon.max(lon);
+                current.max_lat = current.max_lat.max(lat);
+            }
+        }
+        fn visit(geometry: &Geometry, bbox: &mut Option<BBox>) {
+            match geometry {
+                Geometry::Point { coordinates } => extend(bbox, [coordinates]),
+                Geometry::MultiPoint { coordinates } | Geometry::LineString { coordinates } => {
+                    extend(bbox, coordinates)
+                }
+                Geometry::MultiLineString { coordinates } | Geometry::Polygon { coordinates } => {
+                    extend(bbox, coordinates.iter().flatten())
+                }
+                Geometry::MultiPolygon { coordinates } => {
+                    extend(bbox, coordinates.iter().flatten().flatten())
+                }
+                Geometry::GeometryCollection { geometries } => {
+                    geometries.iter().for_each(|child| visit(child, bbox))
+                }
+            }
+        }
+        let mut bbox = None;
+        visit(self, &mut bbox);
+        bbox
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -471,15 +509,12 @@ pub fn assemble_multipolygon(
         outer_rings.into_iter().map(|outer| vec![outer]).collect();
 
     for inner in inner_rings {
-        let Some(point) = inner.first().copied() else {
-            return Err(invalid_argument("inner ring must not be empty"));
-        };
         let Some((target_index, _)) = polygons
             .iter()
             .enumerate()
             .filter_map(|(index, polygon)| {
                 let outer = &polygon[0];
-                if point_in_ring(point, outer) {
+                if ring_contains_ring(outer, &inner) {
                     Some((index, ring_area(outer).abs()))
                 } else {
                     None
@@ -571,6 +606,33 @@ pub fn point_in_ring(point: Coordinate, ring: &[Coordinate]) -> bool {
         previous = current;
     }
     inside
+}
+
+/// Returns true when `inner` lies inside `outer`. Rings of one multipolygon do not cross but may
+/// touch, so the first position off the outer boundary decides; edge midpoints stand in when
+/// every vertex of `inner` lies on it.
+fn ring_contains_ring(outer: &[Coordinate], inner: &[Coordinate]) -> bool {
+    let midpoints = inner.windows(2).map(|edge| Coordinate {
+        lon: (edge[0].lon + edge[1].lon) / 2.0,
+        lat: (edge[0].lat + edge[1].lat) / 2.0,
+    });
+    inner
+        .iter()
+        .copied()
+        .chain(midpoints)
+        .find(|point| !on_ring_boundary(*point, outer))
+        .is_some_and(|point| point_in_ring(point, outer))
+}
+
+fn on_ring_boundary(point: Coordinate, ring: &[Coordinate]) -> bool {
+    ring.windows(2).any(|edge| {
+        let [a, b] = [edge[0], edge[1]];
+        point.lon >= a.lon.min(b.lon)
+            && point.lon <= a.lon.max(b.lon)
+            && point.lat >= a.lat.min(b.lat)
+            && point.lat <= a.lat.max(b.lat)
+            && (b.lon - a.lon) * (point.lat - a.lat) == (b.lat - a.lat) * (point.lon - a.lon)
+    })
 }
 
 /// Returns true when a geometry intersects a bbox.
@@ -735,7 +797,8 @@ where
     map_geometry_coordinates_inner(geometry, &mut transform)
 }
 
-/// Applies a coordinate transform to every coordinate in a feature.
+/// Applies a coordinate transform to every coordinate in a feature. A feature that carries a
+/// bbox gets the bbox of its transformed geometry.
 pub fn map_feature_coordinates<F>(feature: &GeoFeature, transform: F) -> Result<GeoFeature>
 where
     F: FnMut(Coordinate) -> Result<Coordinate>,
@@ -745,9 +808,14 @@ where
         None => None,
     };
 
+    let bbox = match (feature.bbox, &geometry) {
+        (Some(_), Some(geometry)) => geometry.bbox(),
+        (bbox, _) => bbox,
+    };
+
     Ok(GeoFeature {
         id: feature.id.clone(),
-        bbox: feature.bbox,
+        bbox,
         geometry,
         properties: feature.properties.clone(),
     })
@@ -1286,6 +1354,78 @@ mod tests {
             panic!("expected polygon");
         };
         assert_eq!(coordinates.len(), 2);
+    }
+
+    #[test]
+    fn assemble_multipolygon_accepts_inner_rings_touching_the_outer_ring() {
+        let square = |west: f64, south: f64, size: f64| {
+            vec![
+                coord(west, south),
+                coord(west + size, south),
+                coord(west + size, south + size),
+                coord(west, south + size),
+                coord(west, south),
+            ]
+        };
+        // The hole shares only its first node, (4, 2), with the eastern edge of its outer ring
+        // and with the neighbouring, smaller outer ring east of it.
+        let outer = vec![
+            coord(0.0, 0.0),
+            coord(4.0, 0.0),
+            coord(4.0, 2.0),
+            coord(4.0, 4.0),
+            coord(0.0, 4.0),
+            coord(0.0, 0.0),
+        ];
+        let neighbour = square(4.0, 2.0, 1.0);
+        let hole = vec![
+            coord(4.0, 2.0),
+            coord(3.0, 3.0),
+            coord(2.0, 2.0),
+            coord(3.0, 1.0),
+            coord(4.0, 2.0),
+        ];
+
+        let geometry = assemble_multipolygon(vec![neighbour, outer], vec![hole]).unwrap();
+
+        let Geometry::MultiPolygon { coordinates } = geometry else {
+            panic!("expected multipolygon");
+        };
+        assert_eq!(
+            coordinates.iter().map(Vec::len).collect::<Vec<_>>(),
+            [1, 2],
+            "the hole belongs to the outer ring that contains it"
+        );
+
+        // Every vertex of the hole lies on the outer ring; its edges do not.
+        let outer = square(0.0, 0.0, 4.0);
+        let hole = vec![
+            coord(2.0, 0.0),
+            coord(4.0, 2.0),
+            coord(2.0, 4.0),
+            coord(0.0, 2.0),
+            coord(2.0, 0.0),
+        ];
+        let Geometry::Polygon { coordinates } =
+            assemble_multipolygon(vec![outer], vec![hole]).unwrap()
+        else {
+            panic!("expected polygon");
+        };
+        assert_eq!(coordinates.len(), 2);
+    }
+
+    #[test]
+    fn transformed_features_carry_the_bbox_of_their_new_geometry() {
+        let feature = GeoFeature::new(Some(Geometry::LineString {
+            coordinates: vec![[1.0, 2.0], [3.0, 1.0]],
+        }))
+        .with_bbox(BBox::new([1.0, 1.0, 3.0, 2.0]).unwrap())
+        .unwrap();
+
+        let moved =
+            map_feature_coordinates(&feature, |c| Coordinate::new(c.lon + 10.0, -c.lat)).unwrap();
+
+        assert_eq!(moved.bbox.unwrap().as_array(), [11.0, -2.0, 13.0, -1.0]);
     }
 
     #[test]
