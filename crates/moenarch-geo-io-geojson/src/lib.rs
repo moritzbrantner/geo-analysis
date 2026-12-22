@@ -212,11 +212,14 @@ fn array_positions(positions: &[geojson::Position]) -> Result<Vec<Position>> {
     positions.iter().map(array_position).collect()
 }
 
+/// Reads a 2D bbox, or the horizontal part of a 3D one (elevation is dropped from positions too).
 fn bbox_from_values(values: &[f64]) -> Result<BBox> {
-    if values.len() != 4 {
-        return Err(invalid_argument("bbox must contain four numbers"));
+    match *values {
+        [west, south, east, north] | [west, south, _, east, north, _] => {
+            BBox::new([west, south, east, north])
+        }
+        _ => Err(invalid_argument("bbox must contain four or six numbers")),
     }
-    BBox::new([values[0], values[1], values[2], values[3]])
 }
 
 fn map_properties(properties: &Properties) -> Map<String, Value> {
@@ -317,6 +320,19 @@ mod tests {
             collection.features[0].properties["name"],
             Value::from("Park")
         );
+    }
+
+    #[test]
+    fn parses_three_dimensional_bbox() {
+        let document = parse_geojson(
+            r#"{"type":"Feature","bbox":[8.0,48.0,100.0,9.0,49.0,900.0],"properties":{},"geometry":{"type":"LineString","coordinates":[[8.0,48.0,100.0],[9.0,49.0,900.0]]}}"#,
+        )
+        .unwrap();
+
+        let GeoJsonDocument::Feature(feature) = document else {
+            panic!("expected feature");
+        };
+        assert_eq!(feature.bbox.unwrap().as_array(), [8.0, 48.0, 9.0, 49.0]);
     }
 
     #[test]
