@@ -1,6 +1,9 @@
 //! Report-only viewport profile. Run this example in release mode.
 use geo_clustering::{ClusterIndex, ClusterItem, ClusterPoint};
-use geo_viz::{GeoJsonIndex, GeoPointIndex, GeoVizPoint, GeoVizViewportQuery};
+use geo_viz::{
+    create_scalar_field_grid, GeoJsonIndex, GeoPointIndex, GeoVizPoint, GeoVizScalarFieldOptions,
+    GeoVizViewportQuery,
+};
 use serde_json::json;
 use std::{hint::black_box, time::Instant};
 
@@ -98,4 +101,50 @@ fn main() {
         |v| GeoJsonIndex::new(v).unwrap(),
     );
     measure("serialize", || (), |()| obj.to_string());
+
+    // 20,000 polygons of 64 edges, 55 of them in view.
+    let polygons: Vec<_> = (0..20_000)
+        .map(|i| {
+            let (x, y) = (f64::from(i % 200) * 0.5 - 50., f64::from(i / 200) * 0.5);
+            let ring: Vec<_> = (0..=64)
+                .map(|k| f64::from(k % 64) / 64. * std::f64::consts::TAU)
+                .map(|angle| json!([x + 0.2 * angle.cos(), y + 0.2 * angle.sin()]))
+                .collect();
+            json!({
+                "type":"Feature","properties":{},
+                "geometry":{"type":"Polygon","coordinates":[ring]}
+            })
+        })
+        .collect();
+    let polygons =
+        GeoJsonIndex::new(json!({"type":"FeatureCollection","features":polygons})).unwrap();
+    let query = GeoVizViewportQuery {
+        bounds: [0., 10., 5., 12.],
+        zoom: 5.,
+    };
+    measure(
+        "polygon viewport",
+        || query,
+        |q| {
+            polygons
+                .get_viewport_features(q, Default::default())
+                .unwrap()
+        },
+    );
+
+    // A search radius far below the point spacing: most cells interpolate from distant points.
+    let options = GeoVizScalarFieldOptions {
+        domain_bounds: Some([-20., 30., 20., 50.]),
+        field_columns: Some(64),
+        field_rows: Some(64),
+        interpolation_max_distance_meters: Some(5_000.),
+        value_metric: Some("v".into()),
+        ..Default::default()
+    };
+    let sparse: Vec<_> = points.iter().step_by(100).cloned().collect();
+    measure(
+        "sparse scalar field",
+        || sparse.clone(),
+        |p| create_scalar_field_grid(p, options.clone()).unwrap(),
+    );
 }
