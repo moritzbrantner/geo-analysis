@@ -1,0 +1,26 @@
+{
+  "name": "@moenarch/geo-surface-workbench",
+  "version": "0.1.0",
+  "description": "Operation workbench shared by the geo apps.",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.tsx"
+  },
+  "scripts": {
+    "format": "bunx oxfmt --write src"
+  },
+  "dependencies": {
+    "@vitejs/plugin-react": "^5.1.2",
+    "react": "^19.2.5",
+    "react-dom": "^19.2.5",
+    "vite": "^7.3.0"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "autoprefixer": "10.7.1",
+    "postcss": "8.5.35",
+    "tailwindcss": "3.4.19"
+  }
+}

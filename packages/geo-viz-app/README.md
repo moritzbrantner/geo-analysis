@@ -1,15 +1,10 @@
-# geo-viz-app
+# @moenarch/geo-viz-app
 
-React, TypeScript, TailwindCSS, Bun, and oxfmt frontend for `geo-viz`.
-
-Run the server:
+App that runs the operations of `moenarch-geo-viz` in WebAssembly.
 
 ```bash
-cargo run -p geo-viz-server -- --addr 127.0.0.1:3000
+bun --filter @moenarch/geo-viz-wasm build
+bun --filter @moenarch/geo-viz-app dev
 ```
 
-Run the app:
-
-```bash
-bun run --cwd packages/geo-viz-app dev
-```
+The page itself comes from [`geo-surface-workbench`](../geo-surface-workbench/README.md).

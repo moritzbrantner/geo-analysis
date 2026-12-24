@@ -1,11 +1,29 @@
-import { StrictMode } from "react";
-import { createRoot } from "react-dom/client";
+import * as wasm from "@moenarch/geo-io-geojson-wasm";
+import { mountWorkbench } from "@moenarch/geo-surface-workbench";
 
-import { App } from "./App";
-import "./styles.css";
-
-createRoot(document.getElementById("root") as HTMLElement).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-);
+mountWorkbench({
+  title: "GeoJSON I/O",
+  library: "moenarch-geo-io-geojson",
+  wasm,
+  initialOperation: "geoJson.bounds",
+  operations: {
+    "geoJson.toGeoJson": {
+      geometry: {
+        type: "Point",
+        coordinates: [8.0, 49.0],
+      },
+    },
+    "geoJson.bounds": {
+      geoJson: {
+        type: "LineString",
+        coordinates: [
+          [8.0, 49.0],
+          [9.0, 50.0],
+        ],
+      },
+    },
+    describe: {
+      includeOperations: true,
+    },
+  },
+});
