@@ -8,7 +8,11 @@ The extracted package surfaces are:
 - Rust library crate `moenarch-geo-io-geojson` with lib target `geo_io_geojson`
 - Rust library crate `moenarch-geo-grid` with lib target `geo_grid` for H3 and square-cell coverage
 - Rust library crate `moenarch-geo-io-osm` with lib target `geo_io_osm`
-- CLI, HTTP, WASM, npm wrapper, and Vite app adapters for each surface
+- Rust library crate `moenarch-geo-clustering` with lib target `geo_clustering`
+- Rust library crate `moenarch-geo-viz` with lib target `geo_viz`
+- Rust library crate `moenarch-maps-kernels-core` with lib target `maps_kernels_core`
+- CLI, HTTP, WASM, npm wrapper, and Vite app adapters for each surface except
+  `geo-grid` and `maps-kernels-core`
 
 ## Examples
 

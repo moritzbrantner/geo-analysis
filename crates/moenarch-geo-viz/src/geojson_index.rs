@@ -1,6 +1,4 @@
-use geo_core::{
-    simplify_geometry, BBox, GeoFeature, GeoFeatureCollection, Geometry as GeoDataGeometry, Result,
-};
+use geo_core::{simplify_geometry, BBox, GeoFeature, GeoFeatureCollection, Geometry, Result};
 use geo_io_geojson::{parse_geojson, to_geojson_feature_collection, GeoJsonDocument};
 use serde::{Deserialize, Serialize};
 
@@ -166,67 +164,26 @@ impl GeoJsonIndex {
 }
 
 fn bounds_for_collection(collection: &GeoFeatureCollection) -> Option<GeoVizBounds> {
-    let mut bounds = None;
-    for feature in &collection.features {
-        extend_bounds(&mut bounds, feature);
-    }
-    bounds
+    collection
+        .features
+        .iter()
+        .filter_map(bounds_for_feature)
+        .reduce(|left, right| {
+            [
+                left[0].min(right[0]),
+                left[1].min(right[1]),
+                left[2].max(right[2]),
+                left[3].max(right[3]),
+            ]
+        })
 }
 
 fn bounds_for_feature(feature: &GeoFeature) -> Option<GeoVizBounds> {
-    let mut bounds = None;
-    extend_bounds(&mut bounds, feature);
-    bounds
-}
-
-fn extend_bounds(bounds: &mut Option<GeoVizBounds>, feature: &GeoFeature) {
-    if let Some(geometry) = &feature.geometry {
-        visit_geometry_positions(geometry, &mut |position| {
-            *bounds = Some(match *bounds {
-                Some([west, south, east, north]) => [
-                    west.min(position[0]),
-                    south.min(position[1]),
-                    east.max(position[0]),
-                    north.max(position[1]),
-                ],
-                None => [position[0], position[1], position[0], position[1]],
-            });
-        });
-    }
-}
-
-fn visit_geometry_positions(geometry: &GeoDataGeometry, visit: &mut dyn FnMut([f64; 2])) {
-    match geometry {
-        GeoDataGeometry::Point { coordinates } => visit(*coordinates),
-        GeoDataGeometry::MultiPoint { coordinates }
-        | GeoDataGeometry::LineString { coordinates } => {
-            for position in coordinates {
-                visit(*position);
-            }
-        }
-        GeoDataGeometry::MultiLineString { coordinates }
-        | GeoDataGeometry::Polygon { coordinates } => {
-            for line in coordinates {
-                for position in line {
-                    visit(*position);
-                }
-            }
-        }
-        GeoDataGeometry::MultiPolygon { coordinates } => {
-            for polygon in coordinates {
-                for ring in polygon {
-                    for position in ring {
-                        visit(*position);
-                    }
-                }
-            }
-        }
-        GeoDataGeometry::GeometryCollection { geometries } => {
-            for geometry in geometries {
-                visit_geometry_positions(geometry, visit);
-            }
-        }
-    }
+    feature
+        .geometry
+        .as_ref()
+        .and_then(Geometry::bbox)
+        .map(BBox::as_array)
 }
 
 fn default_clip_to_viewport() -> bool {
@@ -241,13 +198,13 @@ mod tests {
     #[test]
     fn bounds_for_collection_handles_geometry_types_and_empty_collections() {
         let collection = GeoFeatureCollection::new(vec![
-            GeoFeature::new(Some(GeoDataGeometry::Point {
+            GeoFeature::new(Some(Geometry::Point {
                 coordinates: [13.0, 52.0],
             })),
-            GeoFeature::new(Some(GeoDataGeometry::LineString {
+            GeoFeature::new(Some(Geometry::LineString {
                 coordinates: vec![[12.0, 51.0], [14.0, 53.0]],
             })),
-            GeoFeature::new(Some(GeoDataGeometry::Polygon {
+            GeoFeature::new(Some(Geometry::Polygon {
                 coordinates: vec![vec![
                     [11.0, 50.0],
                     [15.0, 50.0],

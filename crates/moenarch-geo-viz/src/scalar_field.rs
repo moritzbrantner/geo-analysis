@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{GeoVizBounds, GeoVizMetricRecord, GeoVizPoint};
 
+/// IUGG mean earth radius. The options given in meters are measured on it.
 const EARTH_RADIUS_METERS: f64 = 6_371_008.8;
 const DEFAULT_FIELD_COLUMNS: usize = 256;
 const DEFAULT_INTERPOLATION_K: usize = 12;
@@ -12,6 +13,10 @@ const DEFAULT_INTERPOLATION_POWER: f64 = 2.0;
 const DEFAULT_DOMAIN_PADDING_RATIO: f64 = 0.08;
 const DEFAULT_EPSILON_METERS: f64 = 1.0;
 const MAX_EXPLICIT_FIELD_SIZE: usize = 2_048;
+/// Keeps a derived row count finite for fields that are extremely tall and narrow.
+const MIN_ASPECT_RATIO: f64 = 0.001;
+/// Lower bound for the lookup cell size when no maximum distance is given.
+const MIN_LOOKUP_CELL_METERS: f64 = 25_000.0;
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -160,18 +165,7 @@ pub fn create_scalar_field_grid(
     }
 
     let interpolator = ScalarFieldInterpolator::new(&value_points, bounds, &options);
-    let mut values = Vec::with_capacity(columns * rows);
-    let [west, south, east, north] = bounds;
-    let longitude_step = (east - west) / columns as f64;
-    let latitude_step = (north - south) / rows as f64;
-
-    for row in 0..rows {
-        let latitude = north - latitude_step * (row as f64 + 0.5);
-        for column in 0..columns {
-            let longitude = west + longitude_step * (column as f64 + 0.5);
-            values.push(interpolator.value_at([longitude, latitude]));
-        }
-    }
+    let values = interpolator.sample_grid(bounds, columns, rows);
 
     Ok(GeoVizScalarFieldGrid {
         bounds,
@@ -254,18 +248,7 @@ impl GeoVizScalarFieldIndex {
                 values: Vec::new(),
             };
         };
-        let mut values = Vec::with_capacity(columns * rows);
-        let [west, south, east, north] = bounds;
-        let longitude_step = (east - west) / columns as f64;
-        let latitude_step = (north - south) / rows as f64;
-
-        for row in 0..rows {
-            let latitude = north - latitude_step * (row as f64 + 0.5);
-            for column in 0..columns {
-                let longitude = west + longitude_step * (column as f64 + 0.5);
-                values.push(interpolator.value_at([longitude, latitude]));
-            }
-        }
+        let values = interpolator.sample_grid(bounds, columns, rows);
 
         GeoVizScalarFieldGrid {
             bounds,
@@ -333,6 +316,23 @@ impl ScalarFieldInterpolator {
             max_distance_meters: positive_finite_option(options.interpolation_max_distance_meters),
             extrapolate: options.interpolation_extrapolate.unwrap_or(true),
         }
+    }
+
+    /// Interpolates at every cell centre, row by row from north to south.
+    fn sample_grid(&self, bounds: GeoVizBounds, columns: usize, rows: usize) -> Vec<Option<f64>> {
+        let mut values = Vec::with_capacity(columns * rows);
+        let [west, south, east, north] = bounds;
+        let longitude_step = (east - west) / columns as f64;
+        let latitude_step = (north - south) / rows as f64;
+
+        for row in 0..rows {
+            let latitude = north - latitude_step * (row as f64 + 0.5);
+            for column in 0..columns {
+                let longitude = west + longitude_step * (column as f64 + 0.5);
+                values.push(self.value_at([longitude, latitude]));
+            }
+        }
+        values
     }
 
     fn value_at(&self, coordinate: [f64; 2]) -> Option<f64> {
@@ -521,7 +521,7 @@ fn resolve_scalar_field_dimensions(
     if let Some(columns) = explicit_columns {
         return (
             columns.clamp(1, MAX_EXPLICIT_FIELD_SIZE),
-            ((columns as f64 / aspect_ratio.max(0.001)).round() as usize)
+            ((columns as f64 / aspect_ratio.max(MIN_ASPECT_RATIO)).round() as usize)
                 .clamp(1, MAX_EXPLICIT_FIELD_SIZE),
         );
     }
@@ -535,7 +535,7 @@ fn resolve_scalar_field_dimensions(
 
     (
         DEFAULT_FIELD_COLUMNS,
-        ((DEFAULT_FIELD_COLUMNS as f64 / aspect_ratio.max(0.001)).round() as usize)
+        ((DEFAULT_FIELD_COLUMNS as f64 / aspect_ratio.max(MIN_ASPECT_RATIO)).round() as usize)
             .clamp(1, DEFAULT_FIELD_COLUMNS),
     )
 }
@@ -559,8 +559,8 @@ fn create_metric_spatial_grid(
 ) -> SpatialGrid {
     let domain_width = (projected_bounds[2] - projected_bounds[0]).max(1.0);
     let domain_height = (projected_bounds[3] - projected_bounds[1]).max(1.0);
-    let default_cell_size =
-        25_000.0_f64.max(((domain_width * domain_height) / points.len().max(1) as f64).sqrt());
+    let default_cell_size = MIN_LOOKUP_CELL_METERS
+        .max(((domain_width * domain_height) / points.len().max(1) as f64).sqrt());
     let cell_size_meters = positive_finite_option(options.interpolation_max_distance_meters)
         .unwrap_or(default_cell_size);
     let cell_size_meters = cell_size_meters.max(1.0);

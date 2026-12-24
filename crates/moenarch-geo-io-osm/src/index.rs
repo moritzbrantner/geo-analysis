@@ -1,30 +1,29 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use geo_core::{Coordinate, GeoError, Result};
+#[cfg(feature = "disk-index")]
+use geo_core::GeoError;
+use geo_core::{Coordinate, Result};
 use osmpbfreader::NodeId;
 #[cfg(feature = "disk-index")]
 use redb::{Database, ReadableDatabase, TableDefinition};
 #[cfg(feature = "disk-index")]
 use tempfile::{NamedTempFile, TempDir};
 
+#[cfg(not(feature = "disk-index"))]
+use crate::invalid_argument;
+#[cfg(feature = "disk-index")]
+use crate::source_error;
 pub use crate::spec::IndexMode;
 use crate::spec::OsmIndexSpec;
+
+/// Degrees per stored unit: OSM keeps coordinates as integers with seven decimal places.
+const DEGREES_PER_UNIT: f64 = 1e-7;
 
 #[cfg(feature = "disk-index")]
 const NODE_TABLE: TableDefinition<i64, &[u8]> = TableDefinition::new("nodes");
 #[cfg(feature = "disk-index")]
 const STORED_COORDINATE_BYTES: usize = 8;
-
-#[cfg(not(feature = "disk-index"))]
-fn invalid_argument(message: impl Into<String>) -> GeoError {
-    GeoError::invalid_argument(message)
-}
-
-#[cfg(feature = "disk-index")]
-fn source_error(message: impl Into<String>) -> GeoError {
-    GeoError::source(message)
-}
 
 #[derive(Debug, Clone)]
 /// Node-index runtime options.
@@ -99,16 +98,16 @@ impl StoredCoordinate {
     /// Converts degree coordinates to decimicrodegree storage.
     pub fn from_degrees(lon: f64, lat: f64) -> Self {
         Self {
-            decimicro_lon: (lon / 1e-7).round() as i32,
-            decimicro_lat: (lat / 1e-7).round() as i32,
+            decimicro_lon: (lon / DEGREES_PER_UNIT).round() as i32,
+            decimicro_lat: (lat / DEGREES_PER_UNIT).round() as i32,
         }
     }
 
     /// Converts stored coordinates into a validated `geo-core` coordinate.
     pub fn to_coordinate(self) -> Result<Coordinate> {
         Coordinate::new(
-            self.decimicro_lon as f64 * 1e-7,
-            self.decimicro_lat as f64 * 1e-7,
+            self.decimicro_lon as f64 * DEGREES_PER_UNIT,
+            self.decimicro_lat as f64 * DEGREES_PER_UNIT,
         )
     }
 
