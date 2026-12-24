@@ -20,3 +20,10 @@ fn cli_adapter_reports_wrapped_library() {
         "moenarch-geo-clustering"
     );
 }
+
+#[test]
+fn metadata_mentions_wrapped_library() {
+    let metadata = geo_clustering_cli::package_metadata_json();
+    assert!(metadata.contains(geo_clustering_cli::LIBRARY_CRATE));
+    assert!(metadata.contains(geo_clustering_cli::SURFACE_KIND));
+}

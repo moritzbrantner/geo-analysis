@@ -26,3 +26,10 @@ fn cli_adapter_describes_and_runs_geojson_primary_operation() {
     .expect("primary operation");
     assert_eq!(bounds.value["result"]["coordinateCount"], 1);
 }
+
+#[test]
+fn metadata_mentions_wrapped_library() {
+    let metadata = geo_io_geojson_cli::package_metadata_json();
+    assert!(metadata.contains(geo_io_geojson_cli::LIBRARY_CRATE));
+    assert!(metadata.contains(geo_io_geojson_cli::SURFACE_KIND));
+}

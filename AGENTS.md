@@ -6,6 +6,8 @@ Rust geospatial libraries with CLI, HTTP, WebAssembly, npm and Vite adapters.
 
 - `crates/moenarch-*` own the behaviour: `geo-core`, `geo-io-geojson`, `geo-io-osm`, `geo-grid`, `geo-clustering`, `geo-viz` and `maps-kernels-core`.
 - `crates/geo-*-cli`, `-server` and `-wasm`, `packages/*-wasm` and `packages/*-app` are adapters. They parse input, call the library and format the result. A rule found in an adapter belongs in the library.
+- `crates/geo-adapter` owns the command line and the HTTP server of all `-cli` and `-server` crates. Those crates only name their library, so a change to a command or endpoint goes into `geo-adapter`. Request parsing and response formats come from `runtime-core`, a crates.io dependency.
+- Adapters are not published and carry `publish = false`.
 - `geo-core`, `geo-io-geojson`, `geo-io-osm`, `geo-clustering` and `geo-viz` have adapters, which expose the same operations. Change them together. `geo-grid` and `maps-kernels-core` are libraries only.
 - `moenarch-geo-io-osm` depends on `moenarch-geo-io-geojson`, which matters for release order. See `docs/release.md`.
 

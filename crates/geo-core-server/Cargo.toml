@@ -21,7 +21,8 @@ name = "geo-core-server"
 path = "src/main.rs"
 
 [dependencies]
-runtime-core.workspace = true
-clap.workspace = true
-serde_json.workspace = true
+geo-adapter.workspace = true
 geo-core.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

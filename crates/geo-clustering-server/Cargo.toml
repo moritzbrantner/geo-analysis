@@ -10,6 +10,7 @@ homepage.workspace = true
 documentation.workspace = true
 keywords.workspace = true
 categories.workspace = true
+publish = false
 default-run = "geo-clustering-server"
 
 [lib]
@@ -20,7 +21,8 @@ name = "geo-clustering-server"
 path = "src/main.rs"
 
 [dependencies]
-runtime-core.workspace = true
-clap.workspace = true
+geo-adapter.workspace = true
+geo-clustering.workspace = true
+
+[dev-dependencies]
 serde_json.workspace = true
-geo-clustering = { package = "moenarch-geo-clustering", version = "0.1.0", path = "../moenarch-geo-clustering" }

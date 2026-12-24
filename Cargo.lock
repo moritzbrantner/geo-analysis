@@ -844,6 +844,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "moenarch-geo-adapter"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "moritzbrantner-runtime-core",
+ "serde_json",
+]
+
+[[package]]
 name = "moenarch-geo-clustering"
 version = "0.1.0"
 dependencies = [
@@ -859,9 +868,8 @@ dependencies = [
 name = "moenarch-geo-clustering-cli"
 version = "0.1.0"
 dependencies = [
- "clap",
+ "moenarch-geo-adapter",
  "moenarch-geo-clustering",
- "moritzbrantner-runtime-core",
  "serde_json",
 ]
 
@@ -869,9 +877,8 @@ dependencies = [
 name = "moenarch-geo-clustering-server"
 version = "0.1.0"
 dependencies = [
- "clap",
+ "moenarch-geo-adapter",
  "moenarch-geo-clustering",
- "moritzbrantner-runtime-core",
  "serde_json",
 ]
 
@@ -901,9 +908,8 @@ dependencies = [
 name = "moenarch-geo-core-cli"
 version = "0.1.0"
 dependencies = [
- "clap",
+ "moenarch-geo-adapter",
  "moenarch-geo-core",
- "moritzbrantner-runtime-core",
  "serde_json",
 ]
 
@@ -911,9 +917,8 @@ dependencies = [
 name = "moenarch-geo-core-server"
 version = "0.1.0"
 dependencies = [
- "clap",
+ "moenarch-geo-adapter",
  "moenarch-geo-core",
- "moritzbrantner-runtime-core",
  "serde_json",
 ]
 
@@ -957,9 +962,8 @@ dependencies = [
 name = "moenarch-geo-io-geojson-cli"
 version = "0.1.0"
 dependencies = [
- "clap",
+ "moenarch-geo-adapter",
  "moenarch-geo-io-geojson",
- "moritzbrantner-runtime-core",
  "serde_json",
 ]
 
@@ -967,9 +971,8 @@ dependencies = [
 name = "moenarch-geo-io-geojson-server"
 version = "0.1.0"
 dependencies = [
- "clap",
+ "moenarch-geo-adapter",
  "moenarch-geo-io-geojson",
- "moritzbrantner-runtime-core",
  "serde_json",
 ]
 
@@ -1008,9 +1011,8 @@ dependencies = [
 name = "moenarch-geo-io-osm-cli"
 version = "0.1.0"
 dependencies = [
- "clap",
+ "moenarch-geo-adapter",
  "moenarch-geo-io-osm",
- "moritzbrantner-runtime-core",
  "serde_json",
 ]
 
@@ -1018,9 +1020,8 @@ dependencies = [
 name = "moenarch-geo-io-osm-server"
 version = "0.1.0"
 dependencies = [
- "clap",
+ "moenarch-geo-adapter",
  "moenarch-geo-io-osm",
- "moritzbrantner-runtime-core",
  "serde_json",
 ]
 
@@ -1056,9 +1057,8 @@ dependencies = [
 name = "moenarch-geo-viz-cli"
 version = "0.1.0"
 dependencies = [
- "clap",
+ "moenarch-geo-adapter",
  "moenarch-geo-viz",
- "moritzbrantner-runtime-core",
  "serde_json",
 ]
 
@@ -1066,9 +1066,8 @@ dependencies = [
 name = "moenarch-geo-viz-server"
 version = "0.1.0"
 dependencies = [
- "clap",
+ "moenarch-geo-adapter",
  "moenarch-geo-viz",
- "moritzbrantner-runtime-core",
  "serde_json",
 ]
 

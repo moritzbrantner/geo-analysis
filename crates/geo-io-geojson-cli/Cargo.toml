@@ -19,7 +19,8 @@ name = "geo-io-geojson-cli"
 path = "src/main.rs"
 
 [dependencies]
-clap.workspace = true
+geo-adapter.workspace = true
 geo-io-geojson.workspace = true
-runtime-core.workspace = true
+
+[dev-dependencies]
 serde_json.workspace = true

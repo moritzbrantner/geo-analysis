@@ -10,6 +10,7 @@ homepage.workspace = true
 documentation.workspace = true
 keywords.workspace = true
 categories.workspace = true
+publish = false
 default-run = "geo-viz-server"
 
 [lib]
@@ -20,7 +21,8 @@ name = "geo-viz-server"
 path = "src/main.rs"
 
 [dependencies]
-clap.workspace = true
-runtime-core.workspace = true
+geo-adapter.workspace = true
+geo-viz.workspace = true
+
+[dev-dependencies]
 serde_json.workspace = true
-geo-viz = { package = "moenarch-geo-viz", version = "0.1.0", path = "../moenarch-geo-viz" }

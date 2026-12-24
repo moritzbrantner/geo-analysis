@@ -15,3 +15,10 @@ fn cli_adapter_reports_wrapped_library() {
     assert_eq!(response.value["operation"], "describe");
     assert_eq!(response.value["result"]["library"], "moenarch-geo-core");
 }
+
+#[test]
+fn metadata_mentions_wrapped_library() {
+    let metadata = geo_core_cli::package_metadata_json();
+    assert!(metadata.contains(geo_core_cli::LIBRARY_CRATE));
+    assert!(metadata.contains(geo_core_cli::SURFACE_KIND));
+}
