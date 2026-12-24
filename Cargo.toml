@@ -8,6 +8,7 @@ members = [
     "crates/moenarch-geo-clustering",
     "crates/moenarch-geo-grid",
     "crates/moenarch-geo-viz",
+    "crates/geo-adapter",
     "crates/geo-core-cli",
     "crates/geo-core-server",
     "crates/geo-core-wasm",
@@ -40,6 +41,7 @@ categories = ["science::geo", "data-structures", "algorithms"]
 [workspace.dependencies]
 clap = { version = "4.5.51", features = ["derive"] }
 base64 = "0.23.0"
+geo-adapter = { package = "moenarch-geo-adapter", version = "0.1.0", path = "crates/geo-adapter" }
 geo-core = { package = "moenarch-geo-core", version = "0.1.0", path = "crates/moenarch-geo-core" }
 geo-clustering = { package = "moenarch-geo-clustering", version = "0.1.0", path = "crates/moenarch-geo-clustering" }
 geo-grid = { package = "moenarch-geo-grid", version = "0.1.0", path = "crates/moenarch-geo-grid" }

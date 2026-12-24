@@ -15,3 +15,10 @@ fn cli_adapter_reports_wrapped_library() {
     assert_eq!(response.value["operation"], "describe");
     assert_eq!(response.value["result"]["library"], "moenarch-geo-viz");
 }
+
+#[test]
+fn metadata_mentions_wrapped_library() {
+    let metadata = geo_viz_cli::package_metadata_json();
+    assert!(metadata.contains(geo_viz_cli::LIBRARY_CRATE));
+    assert!(metadata.contains(geo_viz_cli::SURFACE_KIND));
+}

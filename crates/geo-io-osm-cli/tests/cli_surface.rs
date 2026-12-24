@@ -21,3 +21,10 @@ fn cli_adapter_describes_and_runs_osm_primary_operation() {
     .expect("primary operation");
     assert_eq!(filtered.value["result"]["featureCount"], 0);
 }
+
+#[test]
+fn metadata_mentions_wrapped_library() {
+    let metadata = geo_io_osm_cli::package_metadata_json();
+    assert!(metadata.contains(geo_io_osm_cli::LIBRARY_CRATE));
+    assert!(metadata.contains(geo_io_osm_cli::SURFACE_KIND));
+}
