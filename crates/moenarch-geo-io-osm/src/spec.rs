@@ -1,13 +1,11 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 
-use geo_core::{GeoError, Result};
+use geo_core::Result;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
-fn invalid_argument(message: impl Into<String>) -> GeoError {
-    GeoError::invalid_argument(message)
-}
+use crate::invalid_argument;
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
