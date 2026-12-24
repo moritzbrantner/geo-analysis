@@ -14,8 +14,6 @@ use serde::Deserialize;
 
 use crate::{parse_geojson, to_geojson_geometry, GeoJsonDocument};
 
-const EARTH_RADIUS_METERS: f64 = 6_371_000.0;
-
 /// Returns the package surface exposed by every transport wrapper.
 pub fn package_surface() -> PackageSurface {
     PackageSurface {
@@ -107,7 +105,7 @@ pub fn run_surface_operation(request: SurfaceRequest) -> Result<SurfaceResponse,
     let value = match request.operation.as_str() {
         "describe" | "geoJson.describe" => describe_value(request.input),
         "geo.bounds" | "geoJson.bounds" => bounds_value(parse_input(request.input)?)?,
-        "geo.distance" | "geoJson.distance" => distance_value(parse_input(request.input)?)?,
+        "geo.distance" | "geoJson.distance" => distance_value(request.input)?,
         "geo.toGeoJson" | "geoJson.toGeoJson" => to_geojson_value(parse_input(request.input)?)?,
         "geoJson.toH3Cells" => to_h3_cells_value(parse_input(request.input)?)?,
         "geoJson.fromH3Cells" => from_h3_cells_value(parse_input(request.input)?)?,
@@ -151,15 +149,6 @@ fn response(operation: OperationId, value: serde_json::Value) -> SurfaceResponse
 #[serde(rename_all = "camelCase")]
 struct BoundsRequest {
     geo_json: serde_json::Value,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct DistanceRequest {
-    from: [f64; 2],
-    to: [f64; 2],
-    #[serde(default = "default_distance_mode")]
-    mode: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -247,30 +236,13 @@ fn bounds_value(request: BoundsRequest) -> Result<serde_json::Value, String> {
     }))
 }
 
-fn distance_value(request: DistanceRequest) -> Result<serde_json::Value, String> {
-    let from = Coordinate::from_position(request.from).map_err(|error| error.to_string())?;
-    let to = Coordinate::from_position(request.to).map_err(|error| error.to_string())?;
-    match request.mode.as_str() {
-        "haversine" => {
-            from.validate_geographic()
-                .map_err(|error| error.to_string())?;
-            to.validate_geographic()
-                .map_err(|error| error.to_string())?;
-            Ok(serde_json::json!({
-                "mode": "haversine",
-                "from": request.from,
-                "to": request.to,
-                "distanceMeters": haversine_distance(from, to)
-            }))
-        }
-        "planar" => Ok(serde_json::json!({
-            "mode": "planar",
-            "from": request.from,
-            "to": request.to,
-            "distanceUnits": (to.lon - from.lon).hypot(to.lat - from.lat)
-        })),
-        mode => Err(format!("unsupported geo distance mode `{mode}`")),
-    }
+/// Distance does not involve GeoJSON, so `geo-core` owns the operation.
+fn distance_value(input: serde_json::Value) -> Result<serde_json::Value, String> {
+    geo_core::surface::run_surface_operation(SurfaceRequest {
+        operation: OperationId::new("geo.distance"),
+        input,
+    })
+    .map(|response| response.value)
 }
 
 fn to_geojson_value(request: ToGeoJsonRequest) -> Result<serde_json::Value, String> {
@@ -456,22 +428,8 @@ fn visit_geometry(geometry: &Geometry, summary: &mut BoundsSummary) -> Result<()
     Ok(())
 }
 
-fn haversine_distance(from: Coordinate, to: Coordinate) -> f64 {
-    let from_lat = from.lat.to_radians();
-    let to_lat = to.lat.to_radians();
-    let delta_lat = (to.lat - from.lat).to_radians();
-    let delta_lon = (to.lon - from.lon).to_radians();
-    let a = (delta_lat / 2.0).sin().powi(2)
-        + from_lat.cos() * to_lat.cos() * (delta_lon / 2.0).sin().powi(2);
-    EARTH_RADIUS_METERS * 2.0 * a.sqrt().atan2((1.0 - a).sqrt())
-}
-
 fn parse_input<T: for<'de> Deserialize<'de>>(input: serde_json::Value) -> Result<T, String> {
     serde_json::from_value(input).map_err(|error| format!("invalid request: {error}"))
-}
-
-fn default_distance_mode() -> String {
-    "haversine".to_string()
 }
 
 #[cfg(test)]

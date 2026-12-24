@@ -8,6 +8,7 @@ use serde::Deserialize;
 
 use crate::{Coordinate, Geometry};
 
+/// Mean earth radius rounded to kilometres. Changing it changes every `geo.distance` result.
 const EARTH_RADIUS_METERS: f64 = 6_371_000.0;
 
 /// Returns the package surface exposed by every transport wrapper.
