@@ -1,9 +1,3 @@
-import react from "@vitejs/plugin-react";
-import { defineConfig } from "vite";
+import { workbenchAppConfig } from "../geo-surface-workbench/vite-app-config";
 
-export default defineConfig({
-  optimizeDeps: {
-    exclude: ["@moenarch/geo-io-geojson-wasm"],
-  },
-  plugins: [react()],
-});
+export default workbenchAppConfig("@moenarch/geo-io-geojson-wasm");

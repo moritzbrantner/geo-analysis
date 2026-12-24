@@ -1,15 +1,10 @@
-# geo-clustering-app
+# @moenarch/geo-clustering-app
 
-React, TypeScript, TailwindCSS, Bun, and oxfmt frontend for `geo-clustering`.
-
-Run the server:
+App that runs the operations of `moenarch-geo-clustering` in WebAssembly.
 
 ```bash
-cargo run -p geo-clustering-server -- --addr 127.0.0.1:3000
+bun --filter @moenarch/geo-clustering-wasm build
+bun --filter @moenarch/geo-clustering-app dev
 ```
 
-Run the app:
-
-```bash
-bun run --cwd packages/geo-clustering-app dev
-```
+The page itself comes from [`geo-surface-workbench`](../geo-surface-workbench/README.md).

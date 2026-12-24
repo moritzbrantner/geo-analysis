@@ -5,25 +5,18 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite --host 0.0.0.0",
+    "dev": "vite",
     "build": "tsc -p tsconfig.json && vite build",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "format": "bunx oxfmt --write src",
-    "preview": "vite preview --host 0.0.0.0"
+    "preview": "vite preview"
   },
   "dependencies": {
+    "@moenarch/geo-surface-workbench": "workspace:*",
     "@moenarch/geo-clustering-wasm": "workspace:*",
-    "@vitejs/plugin-react": "^5.1.2",
-    "react": "^19.2.5",
-    "react-dom": "^19.2.5",
     "vite": "^7.3.0"
   },
   "devDependencies": {
-    "@types/react": "19.3.4",
-    "@types/react-dom": "19.3.0",
-    "autoprefixer": "10.7.1",
-    "postcss": "8.5.35",
-    "tailwindcss": "3.4.19",
     "typescript": "6.0.3"
   }
 }

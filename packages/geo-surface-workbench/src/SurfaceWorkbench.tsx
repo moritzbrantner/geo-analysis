@@ -1,55 +1,49 @@
 import { useEffect, useMemo, useState } from "react";
 
-import * as wasm from "@moenarch/geo-io-osm-wasm";
+interface Surface {
+  library: string;
+  version: string;
+  operations: Array<{ id: string; name: string; description?: string }>;
+}
 
-const operationInputs = {
-  "osm.filterPbfBase64": {
-    pbfBase64: "",
-    spec: {
-      filter: {
-        types: ["node"],
-      },
-    },
-  },
-  "osm.filterSummary": {
-    spec: {
-      filter: {
-        bbox: [8.5, 48.8, 9.3, 49.2],
-      },
-    },
-  },
-  "osm.validateSpec": {
-    spec: {
-      filter: {
-        types: ["node", "way"],
-      },
-    },
-  },
-  describe: {
-    includeOperations: true,
-  },
-} as const;
+/** The part of a `@moenarch/*-wasm` package the workbench uses. geo-viz-wasm answers synchronously. */
+interface SurfaceModule {
+  packageSurface(): Surface | Promise<Surface>;
+  runOperation(request: { operation: string; input: unknown }): unknown;
+}
 
-type OperationId = keyof typeof operationInputs;
-
-const operationOrder: OperationId[] = ["osm.filterPbfBase64", "osm.filterSummary", "osm.validateSpec", "describe"];
+export interface SurfaceWorkbenchProps {
+  title: string;
+  /** Crate name shown until the WASM package reports its own. */
+  library: string;
+  wasm: SurfaceModule;
+  /** Example input per operation id, in display order. */
+  operations: Record<string, unknown>;
+  /** Defaults to the first operation. */
+  initialOperation?: string;
+}
 
 function formatJson(value: unknown) {
   return JSON.stringify(value, null, 2);
 }
 
-export function App() {
-  const [operation, setOperation] = useState<OperationId>("osm.filterPbfBase64");
-  const [input, setInput] = useState(formatJson(operationInputs["osm.filterPbfBase64"]));
-  const [result, setResult] = useState<string>("");
-  const [error, setError] = useState<string>("");
-  const [surface, setSurface] = useState<wasm.PackageSurface | null>(null);
+function errorMessage(cause: unknown) {
+  return cause instanceof Error ? cause.message : String(cause);
+}
+
+export function SurfaceWorkbench({ title, library, wasm, operations, initialOperation }: SurfaceWorkbenchProps) {
+  const operationOrder = Object.keys(operations);
+  const [operation, setOperation] = useState(initialOperation ?? operationOrder[0]);
+  const [input, setInput] = useState(formatJson(operations[operation]));
+  const [result, setResult] = useState("");
+  const [error, setError] = useState("");
+  const [surface, setSurface] = useState<Surface | null>(null);
 
   useEffect(() => {
-    wasm.packageSurface().then(setSurface).catch((cause: unknown) => {
-      setError(cause instanceof Error ? cause.message : String(cause));
-    });
-  }, []);
+    Promise.resolve(wasm.packageSurface())
+      .then(setSurface)
+      .catch((cause: unknown) => setError(errorMessage(cause)));
+  }, [wasm]);
 
   const operationDetails = useMemo(() => {
     return surface?.operations.find((candidate) => candidate.id === operation);
@@ -65,13 +59,13 @@ export function App() {
       setResult(formatJson(response));
     } catch (cause) {
       setResult("");
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(errorMessage(cause));
     }
   }
 
-  function selectOperation(nextOperation: OperationId) {
+  function selectOperation(nextOperation: string) {
     setOperation(nextOperation);
-    setInput(formatJson(operationInputs[nextOperation]));
+    setInput(formatJson(operations[nextOperation]));
     setResult("");
     setError("");
   }
@@ -81,8 +75,8 @@ export function App() {
       <div className="mx-auto grid max-w-6xl gap-6 px-4 py-6 md:grid-cols-[18rem_1fr]">
         <aside className="space-y-4 border-b border-slate-200 pb-4 md:border-b-0 md:border-r md:pr-6">
           <div>
-            <h1 className="text-2xl font-semibold">OSM I/O</h1>
-            <p className="mt-1 text-sm text-slate-600">{surface?.library ?? "moenarch-geo-io-osm"}</p>
+            <h1 className="text-2xl font-semibold">{title}</h1>
+            <p className="mt-1 text-sm text-slate-600">{surface?.library ?? library}</p>
           </div>
           <div className="grid gap-2">
             {operationOrder.map((id) => (
@@ -111,7 +105,7 @@ export function App() {
         <section className="grid gap-5">
           <div>
             <h2 className="section-title">{operationDetails?.name ?? operation}</h2>
-            <p className="section-copy">{operationDetails?.description ?? "Run a geo-io-osm operation."}</p>
+            <p className="section-copy">{operationDetails?.description ?? "Run a package-surface operation."}</p>
           </div>
 
           <label className="grid gap-2">

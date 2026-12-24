@@ -10,17 +10,10 @@
       "version": "0.1.0",
       "dependencies": {
         "@moenarch/geo-clustering-wasm": "workspace:*",
-        "@vitejs/plugin-react": "^5.1.2",
-        "react": "^19.2.5",
-        "react-dom": "^19.2.5",
+        "@moenarch/geo-surface-workbench": "workspace:*",
         "vite": "^7.3.0",
       },
       "devDependencies": {
-        "@types/react": "19.3.4",
-        "@types/react-dom": "19.3.0",
-        "autoprefixer": "10.7.1",
-        "postcss": "8.5.35",
-        "tailwindcss": "3.4.19",
         "typescript": "6.0.3",
       },
     },
@@ -33,17 +26,10 @@
       "version": "0.1.0",
       "dependencies": {
         "@moenarch/geo-core-wasm": "workspace:*",
-        "@vitejs/plugin-react": "^5.1.2",
-        "react": "^19.2.5",
-        "react-dom": "^19.2.5",
+        "@moenarch/geo-surface-workbench": "workspace:*",
         "vite": "^7.3.0",
       },
       "devDependencies": {
-        "@types/react": "19.3.4",
-        "@types/react-dom": "19.3.0",
-        "autoprefixer": "10.7.1",
-        "postcss": "8.5.35",
-        "tailwindcss": "3.4.19",
         "typescript": "6.0.3",
       },
     },
@@ -56,17 +42,10 @@
       "version": "0.1.0",
       "dependencies": {
         "@moenarch/geo-io-geojson-wasm": "workspace:*",
-        "@vitejs/plugin-react": "^5.1.2",
-        "react": "^19.2.5",
-        "react-dom": "^19.2.5",
+        "@moenarch/geo-surface-workbench": "workspace:*",
         "vite": "^7.3.0",
       },
       "devDependencies": {
-        "@types/react": "19.3.4",
-        "@types/react-dom": "19.3.0",
-        "autoprefixer": "10.7.1",
-        "postcss": "8.5.35",
-        "tailwindcss": "3.4.19",
         "typescript": "6.0.3",
       },
     },
@@ -79,17 +58,10 @@
       "version": "0.1.0",
       "dependencies": {
         "@moenarch/geo-io-osm-wasm": "workspace:*",
-        "@vitejs/plugin-react": "^5.1.2",
-        "react": "^19.2.5",
-        "react-dom": "^19.2.5",
+        "@moenarch/geo-surface-workbench": "workspace:*",
         "vite": "^7.3.0",
       },
       "devDependencies": {
-        "@types/react": "19.3.4",
-        "@types/react-dom": "19.3.0",
-        "autoprefixer": "10.7.1",
-        "postcss": "8.5.35",
-        "tailwindcss": "3.4.19",
         "typescript": "6.0.3",
       },
     },
@@ -97,11 +69,10 @@
       "name": "@moenarch/geo-io-osm-wasm",
       "version": "0.1.0",
     },
-    "packages/geo-viz-app": {
-      "name": "@moenarch/geo-viz-app",
+    "packages/geo-surface-workbench": {
+      "name": "@moenarch/geo-surface-workbench",
       "version": "0.1.0",
       "dependencies": {
-        "@moenarch/geo-viz-wasm": "workspace:*",
         "@vitejs/plugin-react": "^5.1.2",
         "react": "^19.2.5",
         "react-dom": "^19.2.5",
@@ -113,6 +84,17 @@
         "autoprefixer": "10.7.1",
         "postcss": "8.5.35",
         "tailwindcss": "3.4.19",
+      },
+    },
+    "packages/geo-viz-app": {
+      "name": "@moenarch/geo-viz-app",
+      "version": "0.1.0",
+      "dependencies": {
+        "@moenarch/geo-surface-workbench": "workspace:*",
+        "@moenarch/geo-viz-wasm": "workspace:*",
+        "vite": "^7.3.0",
+      },
+      "devDependencies": {
         "typescript": "6.0.3",
       },
     },
@@ -239,6 +221,8 @@
     "@moenarch/geo-io-osm-app": ["@moenarch/geo-io-osm-app@workspace:packages/geo-io-osm-app"],
 
     "@moenarch/geo-io-osm-wasm": ["@moenarch/geo-io-osm-wasm@workspace:packages/geo-io-osm-wasm"],
+
+    "@moenarch/geo-surface-workbench": ["@moenarch/geo-surface-workbench@workspace:packages/geo-surface-workbench"],
 
     "@moenarch/geo-viz-app": ["@moenarch/geo-viz-app@workspace:packages/geo-viz-app"],
 
