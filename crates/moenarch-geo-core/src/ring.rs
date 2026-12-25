@@ -1,5 +1,7 @@
 //! Closed rings: stitching, orientation, containment and multipolygon assembly.
 
+use std::collections::VecDeque;
+
 use crate::error::invalid_argument;
 use crate::{polygon_or_multipolygon, Coordinate, Geometry, Result};
 
@@ -55,11 +57,13 @@ pub fn assemble_multipolygon(
 }
 
 /// Stitches line segments into closed rings.
-pub fn stitch_rings(mut segments: Vec<Vec<Coordinate>>) -> Option<Vec<Vec<Coordinate>>> {
+pub fn stitch_rings(segments: Vec<Vec<Coordinate>>) -> Option<Vec<Vec<Coordinate>>> {
     let mut rings = Vec::new();
 
-    while !segments.is_empty() {
-        let mut ring = segments.remove(0);
+    // Keep input order for ambiguous joins without shifting the remaining
+    // descriptors after each closed ring or consecutive segment.
+    let mut segments = VecDeque::from(segments);
+    while let Some(mut ring) = segments.pop_front() {
         if ring.len() < 2 {
             return None;
         }
@@ -71,7 +75,7 @@ pub fn stitch_rings(mut segments: Vec<Vec<Coordinate>>) -> Option<Vec<Vec<Coordi
             }
 
             let (index, action) = find_connecting_segment(&ring, &segments)?;
-            let segment = segments.remove(index);
+            let segment = segments.remove(index)?;
             apply_segment(&mut ring, segment, action);
         }
     }
@@ -166,7 +170,7 @@ enum StitchAction {
 
 fn find_connecting_segment(
     ring: &[Coordinate],
-    segments: &[Vec<Coordinate>],
+    segments: &VecDeque<Vec<Coordinate>>,
 ) -> Option<(usize, StitchAction)> {
     let first = *ring.first()?;
     let last = *ring.last()?;
@@ -244,6 +248,22 @@ mod tests {
 
         assert!(point_in_ring(coord(0.5, 0.5), &ring));
         assert!(!point_in_ring(coord(2.0, 0.5), &ring));
+    }
+
+    #[test]
+    fn stitching_preserves_order_across_closed_and_interleaved_segments() {
+        let a = coord(0.0, 0.0);
+        let b = coord(1.0, 0.0);
+        let c = coord(0.0, 1.0);
+        let second = vec![
+            coord(2.0, 2.0),
+            coord(3.0, 2.0),
+            coord(3.0, 3.0),
+            coord(2.0, 2.0),
+        ];
+        let segments = vec![vec![a, b], second.clone(), vec![c, b], vec![c, a]];
+        assert_eq!(stitch_rings(segments), Some(vec![vec![a, b, c, a], second]));
+        assert_eq!(stitch_rings(vec![vec![a, b], vec![c, b]]), None);
     }
 
     #[test]
