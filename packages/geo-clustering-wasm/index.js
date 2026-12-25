@@ -1,8 +1,7 @@
 let wasmModulePromise;
 
 export async function init() {
-  const wasmEntry = "./pkg/geo_clustering_wasm.js";
-  wasmModulePromise ??= import(/* @vite-ignore */ wasmEntry).then(async (module) => {
+  wasmModulePromise ??= import("./pkg/geo_clustering_wasm.js").then(async (module) => {
     if (typeof module.default === "function") {
       await module.default();
     }
