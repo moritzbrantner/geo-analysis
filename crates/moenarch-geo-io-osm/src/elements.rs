@@ -419,7 +419,11 @@ fn number<T: std::str::FromStr>(
 
 #[cfg(test)]
 mod tests {
+    use osmpbfreader::osmformat::{self, relation::MemberType};
+    use protobuf::Message;
+
     use super::*;
+    use crate::filter::tests::{synthetic_pbf_bytes, write_raw_blob};
     use crate::spec::{OsmElementType, OsmIncludeRules, OsmTagCondition};
 
     const TOWN: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -498,6 +502,47 @@ mod tests {
                 role: "via".into()
             }
         );
+    }
+
+    /// The PBF file the filter is tested with, and a turn restriction.
+    fn pbf() -> Vec<u8> {
+        let mut table = osmformat::StringTable::new();
+        for value in ["", "restriction", "no_u_turn", "from", "via"] {
+            table.s.push(value.as_bytes().to_vec());
+        }
+        let mut relation = osmformat::Relation::new();
+        relation.set_id(20);
+        relation.keys = vec![1];
+        relation.vals = vec![2];
+        relation.roles_sid = vec![3, 4];
+        // Each id as the difference to the one before.
+        relation.memids = vec![10, -8];
+        relation.types = vec![MemberType::WAY.into(), MemberType::NODE.into()];
+        let mut group = osmformat::PrimitiveGroup::new();
+        group.relations.push(relation);
+        let mut block = osmformat::PrimitiveBlock::new();
+        block.stringtable = protobuf::MessageField::some(table);
+        block.primitivegroup.push(group);
+        let mut bytes = synthetic_pbf_bytes();
+        write_raw_blob(&mut bytes, "OSMData", block.write_to_bytes().unwrap());
+        bytes
+    }
+
+    #[test]
+    fn pbf_gives_the_same_elements() {
+        let town = read(&pbf(), having("highway"), 100).unwrap();
+
+        assert_eq!(ids(&town), (vec![1, 2, 3], vec![10], vec![20]));
+        assert_eq!(town.ways[0].nodes, [1, 2, 3]);
+        assert_eq!(town.ways[0].tags["name"], "Synthetic Road");
+        assert_eq!(
+            town.nodes[1].coordinate,
+            StoredCoordinate::new(80_001_000, 480_001_000)
+        );
+        let members = &town.relations[0].members;
+        assert_eq!((members[0].kind, members[0].id), (OsmElementKind::Way, 10));
+        assert_eq!((members[1].kind, members[1].id), (OsmElementKind::Node, 2));
+        assert_eq!(members[1].role, "via");
     }
 
     #[test]
