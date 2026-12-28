@@ -1,6 +1,7 @@
 #![doc = include_str!("../README.md")]
 
 mod compiled_filter;
+pub mod elements;
 pub mod filter;
 #[cfg(feature = "geo-types")]
 pub mod geo_types;
@@ -11,6 +12,9 @@ pub mod surface;
 
 use geo_core::GeoError;
 
+pub use elements::{
+    read_osm_elements, OsmElements, OsmMember, OsmNode, OsmRelation, OsmWay, ReadOsmOptions,
+};
 pub use filter::{
     collect_osm_pbf, collect_osm_pbf_bytes, CollectOsmBytesOptions, CollectOsmOptions,
     CollectOsmReport, OsmFeatureCollection,

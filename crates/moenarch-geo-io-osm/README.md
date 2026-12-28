@@ -29,6 +29,27 @@ let geo = collected.into_geo_feature_collection();
 # }
 ```
 
+## Elements instead of features
+
+A consumer that builds its own model, such as a road network, needs what a feature collection
+leaves out: ids, which nodes ways share, and relations that are not areas, such as turn
+restrictions. `read_osm_elements` returns the matching nodes, ways and relations as they are, with
+the nodes the ways refer to. It reads `.osm.pbf` and `.osm` XML, which it tells apart by the bytes.
+
+```rust
+use geo_io_osm::{read_osm_elements, OsmFilterRules, ReadOsmOptions};
+
+# fn run(bytes: &[u8]) -> geo_core::Result<()> {
+let elements = read_osm_elements(ReadOsmOptions {
+    input: bytes,
+    filter: OsmFilterRules::default(),
+    max_elements: 500_000,
+})?;
+println!("{} ways", elements.ways.len());
+# Ok(())
+# }
+```
+
 ## Package surface
 
 Primary workflow: `osm.filterPbfBase64`.

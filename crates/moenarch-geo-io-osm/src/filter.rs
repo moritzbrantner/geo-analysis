@@ -656,7 +656,7 @@ fn way_geometry(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::io::Write;
 
     use osmpbfreader::{fileformat, osmformat, Node, OsmId, Ref};
@@ -801,7 +801,7 @@ mod tests {
         Ok((sink.features, report))
     }
 
-    fn synthetic_pbf_bytes() -> Vec<u8> {
+    pub(crate) fn synthetic_pbf_bytes() -> Vec<u8> {
         let mut string_table = osmformat::StringTable::new();
         for value in [
             "",
@@ -852,7 +852,7 @@ mod tests {
         bytes
     }
 
-    fn write_raw_blob(writer: &mut Vec<u8>, field_type: &str, payload: Vec<u8>) {
+    pub(crate) fn write_raw_blob(writer: &mut Vec<u8>, field_type: &str, payload: Vec<u8>) {
         let mut blob = fileformat::Blob::new();
         blob.set_raw(payload);
         let blob_bytes = blob.write_to_bytes().unwrap();

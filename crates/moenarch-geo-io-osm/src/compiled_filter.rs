@@ -70,10 +70,17 @@ impl CompiledOsmFilter {
             .unwrap_or(true)
     }
 
+    pub(crate) fn has_bbox(&self) -> bool {
+        self.bbox.is_some()
+    }
+
+    pub(crate) fn matches_way_tags(&self, tags: &OsmTags) -> bool {
+        self.types.contains(&OsmElementType::Way) && self.matches_tags(tags)
+    }
+
     /// Returns true when a way matches all filters.
     pub fn matches_way(&self, tags: &OsmTags, coordinates: &[Coordinate]) -> bool {
-        self.types.contains(&OsmElementType::Way)
-            && self.matches_tags(tags)
+        self.matches_way_tags(tags)
             && self
                 .bbox
                 .map(|bbox| {
