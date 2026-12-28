@@ -11,7 +11,7 @@ use quick_xml::Reader;
 use crate::compiled_filter::CompiledOsmFilter;
 use crate::index::StoredCoordinate;
 use crate::model::{OsmElementKind, OsmTags};
-use crate::spec::{OsmElementType, OsmFilterRules, OsmFilterSpec};
+use crate::spec::{OsmFilterRules, OsmFilterSpec};
 use crate::{invalid_argument, source_error};
 
 #[derive(Debug, Clone)]
@@ -289,7 +289,7 @@ fn for_each_xml(
         };
         match depth {
             0 => {
-                if start.name().as_ref() != b"osm" {
+                if start.name().as_ref() != "osm" {
                     return Err(xml_error(position, "the root element is not <osm>"));
                 }
                 has_root = true;
@@ -325,8 +325,8 @@ fn open_element(
 ) -> std::result::Result<Option<Element>, String> {
     let name = start.name();
     let is_wanted = match name.as_ref() {
-        b"node" => nodes,
-        b"way" | b"relation" => !nodes,
+        "node" => nodes,
+        "way" | "relation" => !nodes,
         _ => false,
     };
     if !is_wanted
@@ -338,7 +338,7 @@ fn open_element(
     let id = number(start, "id")?;
     let tags = OsmTags::new();
     Ok(Some(match name.as_ref() {
-        b"node" => {
+        "node" => {
             let (lon, lat): (f64, f64) = (number(start, "lon")?, number(start, "lat")?);
             if !(-180.0..=180.0).contains(&lon) || !(-90.0..=90.0).contains(&lat) {
                 return Err(format!("node {id} lies outside the world"));
@@ -349,7 +349,7 @@ fn open_element(
                 tags,
             })
         }
-        b"way" => Element::Way(OsmWay {
+        "way" => Element::Way(OsmWay {
             id,
             tags,
             nodes: Vec::new(),
@@ -365,15 +365,15 @@ fn open_element(
 fn add_child(element: &mut Element, child: &BytesStart<'_>) -> std::result::Result<(), String> {
     match (child.name().as_ref(), element) {
         (
-            b"tag",
+            "tag",
             Element::Node(OsmNode { tags, .. })
             | Element::Way(OsmWay { tags, .. })
             | Element::Relation(OsmRelation { tags, .. }),
         ) => {
             tags.insert(required(child, "k")?, required(child, "v")?);
         }
-        (b"nd", Element::Way(way)) => way.nodes.push(number(child, "ref")?),
-        (b"member", Element::Relation(relation)) => {
+        ("nd", Element::Way(way)) => way.nodes.push(number(child, "ref")?),
+        ("member", Element::Relation(relation)) => {
             let kind = match required(child, "type")?.as_str() {
                 "node" => OsmElementKind::Node,
                 "way" => OsmElementKind::Way,
@@ -398,18 +398,13 @@ fn attribute(start: &BytesStart<'_>, key: &str) -> std::result::Result<Option<St
     else {
         return Ok(None);
     };
-    let raw = std::str::from_utf8(&attribute.value).map_err(|source| source.to_string())?;
-    let value = quick_xml::escape::unescape(raw).map_err(|source| source.to_string())?;
+    let value =
+        quick_xml::escape::unescape(&attribute.value).map_err(|source| source.to_string())?;
     Ok(Some(value.into_owned()))
 }
 
 fn required(start: &BytesStart<'_>, key: &str) -> std::result::Result<String, String> {
-    attribute(start, key)?.ok_or_else(|| {
-        format!(
-            "<{}> has no `{key}`",
-            String::from_utf8_lossy(start.name().as_ref())
-        )
-    })
+    attribute(start, key)?.ok_or_else(|| format!("<{}> has no `{key}`", start.name().as_ref()))
 }
 
 fn number<T: std::str::FromStr>(
@@ -425,7 +420,7 @@ fn number<T: std::str::FromStr>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::spec::{OsmIncludeRules, OsmTagCondition};
+    use crate::spec::{OsmElementType, OsmIncludeRules, OsmTagCondition};
 
     const TOWN: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <osm version="0.6" generator="test">
